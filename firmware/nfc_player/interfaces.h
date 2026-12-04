@@ -55,6 +55,8 @@ struct IStorage {
   virtual ~IStorage() = default;
   virtual bool begin() = 0;
   virtual bool exists(const char *path) = 0;
+  // Resolves a tag UID to the path of the track file whose name lists it.
+  virtual bool findTrack(const char *uid, char *path, size_t capacity) = 0;
 };
 struct IEncoder {
   virtual ~IEncoder() = default;

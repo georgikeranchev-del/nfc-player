@@ -8,7 +8,11 @@ constexpr uint32_t SD_SPEED_HZ = 10000000;
 constexpr char TRACK_DIRECTORY[] = "/player";
 constexpr uint8_t MAX_PLAYS = 3;
 constexpr size_t UID_CAPACITY = 15;
-constexpr size_t TRACK_PATH_CAPACITY = 40;
+// A record's MP3 is named by all of its tag UIDs separated by spaces; FAT long names reach 255 characters.
+constexpr size_t MAX_FILE_NAME = 255;
+constexpr size_t TRACK_PATH_CAPACITY = sizeof(TRACK_DIRECTORY) + MAX_FILE_NAME + 1;
+constexpr size_t TRACK_INDEX_MAX_TAGS = 512;
+constexpr size_t TRACK_INDEX_NAME_BYTES = 8192;
 
 // Switched 5 V rail soft-start and settling before any peripheral is touched; must be below the SD stage.
 constexpr uint32_t PERIPHERAL_SETTLE_MS = 30;
@@ -66,9 +70,10 @@ constexpr uint32_t LED_START_MS = 1000;
 constexpr uint32_t LED_STOP_MS = 500;
 constexpr uint16_t LED_PATTERN_MASK = 0x0FFF;
 
-constexpr uint32_t NFC_SCAN_MS = 150;
+// Fast polling gives several reads per passing tag; one miss while tags hand over is tolerated.
+constexpr uint32_t NFC_SCAN_MS = 50;
 constexpr uint16_t NFC_READ_TIMEOUT_MS = 50;
-constexpr uint8_t NFC_MISSING_READS = 2;
+constexpr uint8_t NFC_MISSING_READS = 3;
 constexpr uint8_t NFC_RETRY_COUNT = 1;
 constexpr uint32_t NFC_TASK_STACK_BYTES = 4096;
 
@@ -100,6 +105,8 @@ static_assert(MIN_VOLUME <= INITIAL_VOLUME && INITIAL_VOLUME <= MAX_VOLUME && MA
 static_assert(MAX_VOLUME <= VOLUME_SCALE && VOLUME_SCALE > 0,
               "Selectable volume must not exceed full-scale gain reference");
 static_assert(LED_COUNT > 0 && MAX_PLAYS > 0 && NFC_MISSING_READS > 0, "Counts must be positive");
+static_assert(TRACK_INDEX_MAX_TAGS > 0 && TRACK_INDEX_NAME_BYTES > MAX_FILE_NAME &&
+              TRACK_INDEX_NAME_BYTES <= 65535, "Track index must hold a full name and use 16-bit offsets");
 static_assert(LED_START_BRIGHTNESS <= LED_BRIGHTNESS, "LED startup brightness must not exceed steady brightness");
 static_assert((LED_PATTERN_MASK & 0x0FFF) != 0 && (LED_PATTERN_MASK & 0xF000) == 0,
               "Enable at least one of the 12 LED patterns");

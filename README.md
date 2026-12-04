@@ -59,6 +59,8 @@ Do not copy the old monolithic sketch into this directory; it defines another
 - [pins.h](firmware/nfc_player/pins.h): the one GPIO map, with compile-time checks.
 - [player.cpp](firmware/nfc_player/player.cpp): orchestration and sequencing.
 - `power`, `motor`, `leds`, `audio`, `nfc`, `storage`, `encoder`: hardware adapters.
+- [track_index.h](firmware/nfc_player/track_index.h): maps tag UIDs to the record
+   MP3 whose file name lists them; Arduino-free and covered by native tests.
 - [interfaces.h](firmware/nfc_player/interfaces.h): dependency-injection contracts.
 
 The composition root creates objects and injects them into `Player`. Calls such
@@ -66,11 +68,19 @@ as `Motor.stop()` go through an `IMotor&`; native tests inject fakes. Merely usi
 object syntax would not be dependency injection. A separate `IPwm` lets the real
 motor ramp algorithm run in tests without Arduino.
 
-MP3 files belong at `/player/<UPPERCASE_UID>.mp3` on the SD card. Default behavior:
+Each record has one MP3 in `/player` on the SD card, named by all of its tag UIDs
+separated by spaces, for example
+`/player/047D5D91E52A81 04955D91E52A81 04925D91E52A81.mp3`; a one-tag record is
+just `/player/047D5D91E52A81.mp3`. With the reader off-center, a record carries
+several tags around its rim (8 × 25 mm on a 100 mm record, centers on a 74 mm
+circle) so one is always over the reader. Any listed tag keeps the same song
+playing; the record's unlisted tags are ignored while it is on the platter. File
+names are read once at startup and after each wake, so after renaming, sleep and
+wake the player. Every tag read is logged on serial as `NFC tag <UID>`. Default behavior:
 three plays, 600 ms motor ramp, 1 s audio fade, 5-minute idle sleep, 1.5 s encoder
-hold then release to sleep. Lifting a playing song's tag pauses the audio and
-stops the motor; presenting the same tag within 5 seconds resumes from that point
-after the motor ramps up. Lifting it again during that ramp-up pauses again and
+hold then release to sleep. Lifting a playing record pauses the audio and
+stops the motor; presenting the same record (any of its tags) within 5 seconds
+resumes from that point after the motor ramps up. Lifting it again during that ramp-up pauses again and
 restarts the 5 seconds. After 5 seconds, playback is stopped and a later
 presentation starts the song over. A held wake button must first be released to
 arm a new long press. Brownout protection is NOT disabled.
@@ -106,7 +116,7 @@ peripheral 5 V rail (SD, PN532, amp, LEDs, motor) is switched off by GPIO17. The
 remains required. Startup volume is 12, selectable maximum 21.
 
 The supplied tag UIDs and assigned songs are listed in the rendered
-[NFC tag table](NFC_TAGS.md). Use each UID exactly as shown for the MP3 filename.
+[NFC tag table](NFC_TAGS.md). Use each UID exactly as shown in the MP3 file names.
 
 ## No-tag idle and USB
 

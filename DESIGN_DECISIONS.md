@@ -77,7 +77,11 @@ available on some PSRAM modules; "DevKit V1" clone branding alone is insufficien
 `Player` owns boot/play/sleep state and uses injected interfaces. Adapters own
 Arduino/FreeRTOS APIs. `MotorControl` also injects a PWM port. The NFC task alone
 owns PN532 reads and communicates via a one-slot latest-state queue. Its stop
-request is atomic; no `volatile`-as-synchronization pattern is used.
+request is atomic; no `volatile`-as-synchronization pattern is used. `SdStorage`
+indexes the `/player` file names at startup through the Arduino-free `TrackIndex`;
+a record's file name lists all of its tag UIDs, and `Player` treats any of them as
+the same record, so neighbouring tags passing the off-center reader never restart
+or pause a song.
 
 PowerControl reads calibrated ADC millivolts through a 100k/47k divider on ADC1
 GPIO34; a 100 nF filter and 16-sample average reduce noise. Player handles startup

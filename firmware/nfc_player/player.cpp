@@ -31,7 +31,7 @@ void Player::stopTrack(uint32_t now, LedMode mode) {
   Audio.stop();
   Leds.mode(mode, now);
   resumePending_ = false;
-  pausedUid_[0] = '\0';
+  pausedRecord_[0] = '\0';
 }
 
 void Player::fail(const char *message, uint32_t now) {
@@ -178,6 +178,12 @@ void Player::startTrack(uint32_t now, bool userRequest) {
     }
     return;
   }
+  if (path_[0] == '\0') {
+    error_ = "Tag UID is in no /player file name; rename the MP3, then sleep/wake";
+    state_ = PlayerState::Idle;
+    Leds.mode(LedMode::Standby, now);
+    return;
+  }
   if (!Storage.exists(path_)) {
     error_ = "Track not found; remove and re-present tag after fixing SD";
     state_ = PlayerState::Idle;
@@ -187,6 +193,56 @@ void Player::startTrack(uint32_t now, bool userRequest) {
   Motor.start(now);
   lastActivity_ = now;
   state_ = PlayerState::MotorRamp;
+}
+
+void Player::tagRead(const char *uid, uint32_t now) {
+  char track[Config::TRACK_PATH_CAPACITY];
+  bool listed = Storage.findTrack(uid, track, sizeof(track));
+  // Neighbouring tags of the record already present keep it going; its unlisted tags are ignored.
+  if (recordPresent_ && (!listed || strcmp(track, record_) == 0)) return;
+  recordPresent_ = true;
+  error_ = "";
+  if (!listed) {
+    record_[0] = path_[0] = '\0';
+    plays_ = 0;
+    startTrack(now, true);
+    return;
+  }
+  snprintf(record_, sizeof(record_), "%s", track);
+  if (state_ == PlayerState::TagPaused && strcmp(pausedRecord_, track) == 0 &&
+      now - tagPausedAt_ <= Config::TAG_RESUME_MS) {
+    Motor.start(now);
+    Leds.mode(LedMode::Off, now);
+    resumePending_ = true;
+    state_ = PlayerState::MotorRamp;
+    pausedRecord_[0] = '\0';
+    return;
+  }
+  snprintf(path_, sizeof(path_), "%s", track);
+  plays_ = 0;
+  Leds.selectPattern();
+  startTrack(now, true);
+}
+
+void Player::recordRemoved(uint32_t now) {
+  if (!recordPresent_) return;
+  recordPresent_ = false;
+  record_[0] = '\0';
+  error_ = "";
+  // A resume ramp still holds the paused song, so a lift then pauses again; a first-start ramp has nothing to keep.
+  bool pausable = state_ == PlayerState::Playing || (state_ == PlayerState::MotorRamp && resumePending_);
+  if (pausable) {
+    snprintf(pausedRecord_, sizeof(pausedRecord_), "%s", path_);
+    Audio.pause();
+    Motor.stop();
+    Leds.mode(LedMode::Stopping, now);
+    tagPausedAt_ = now;
+    resumePending_ = false;
+    state_ = PlayerState::TagPaused;
+  } else if (state_ != PlayerState::BatteryWarning && state_ != PlayerState::Help) {
+    stopTrack(now, Power.playbackInhibited() ? LedMode::Off : LedMode::Stopping);
+    state_ = PlayerState::Idle;
+  }
 }
 
 void Player::tick(uint32_t now) {
@@ -238,41 +294,8 @@ void Player::tick(uint32_t now) {
   if (Nfc.poll(tag)) {
     tag.uid[sizeof(tag.uid) - 1] = '\0';
     lastActivity_ = now;
-    if (strcmp(uid_, tag.uid) != 0) {
-      // A resume ramp still holds the paused song, so a lift then pauses again; a first-start ramp has nothing to keep.
-      bool pausable = state_ == PlayerState::Playing || (state_ == PlayerState::MotorRamp && resumePending_);
-      if (tag.uid[0] == '\0' && pausable) memcpy(pausedUid_, uid_, sizeof(pausedUid_));
-      bool resumeTag = tag.uid[0] != '\0' && state_ == PlayerState::TagPaused &&
-          strcmp(pausedUid_, tag.uid) == 0 && now - tagPausedAt_ <= Config::TAG_RESUME_MS;
-      memcpy(uid_, tag.uid, sizeof(uid_));
-      error_ = "";
-      if (uid_[0] == '\0') {
-        if (pausable) {
-          Audio.pause();
-          Motor.stop();
-          Leds.mode(LedMode::Stopping, now);
-          tagPausedAt_ = now;
-          resumePending_ = false;
-          state_ = PlayerState::TagPaused;
-        } else if (state_ != PlayerState::BatteryWarning && state_ != PlayerState::Help) {
-          stopTrack(now, Power.playbackInhibited() ? LedMode::Off : LedMode::Stopping);
-          state_ = PlayerState::Idle;
-        }
-      } else {
-        if (resumeTag) {
-          Motor.start(now);
-          Leds.mode(LedMode::Off, now);
-          resumePending_ = true;
-          state_ = PlayerState::MotorRamp;
-          pausedUid_[0] = '\0';
-        } else {
-          snprintf(path_, sizeof(path_), "%s/%s.mp3", Config::TRACK_DIRECTORY, uid_);
-          plays_ = 0;
-          Leds.selectPattern();
-          startTrack(now, true);
-        }
-      }
-    }
+    if (tag.uid[0] == '\0') recordRemoved(now);
+    else tagRead(tag.uid, now);
   }
 
   if (state_ == PlayerState::TagPaused && now - tagPausedAt_ > Config::TAG_RESUME_MS) {

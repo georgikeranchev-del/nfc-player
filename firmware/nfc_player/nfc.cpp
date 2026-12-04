@@ -1,5 +1,6 @@
 #include "nfc.h"
 #include "pins.h"
+#include <Arduino.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -42,11 +43,13 @@ void NfcReader::scan() {
       misses = 0;
       if (strcmp(current.uid, detected.uid) != 0) {
         current = detected;
+        Serial.printf("NFC tag %s\n", current.uid);
         xQueueOverwrite(queue_, &current);
       }
     } else if (current.uid[0] != '\0' && ++misses >= Config::NFC_MISSING_READS) {
       current = TagState{};
       misses = 0;
+      Serial.println("NFC tag gone");
       xQueueOverwrite(queue_, &current);
     }
     vTaskDelay(pdMS_TO_TICKS(Config::NFC_SCAN_MS));

@@ -1,8 +1,13 @@
 # NFC Tags
 
-Use each UID as the MP3 filename in the SD card's `/player` folder, followed by
-`.mp3` (for example, `047D5D91E52A81.mp3`). An em dash means the tag has not
-been assigned a song yet.
+A record carries several tags so one is always over the off-center reader. Name
+its MP3 in the SD card's `/player` folder with all of its UIDs separated by
+spaces, followed by `.mp3`, for example
+`047D5D91E52A81 04955D91E52A81 04925D91E52A81.mp3`. A one-tag record is just
+`047D5D91E52A81.mp3`. Order and letter case do not matter, but each UID may appear
+in only one file name. The player reads the file names at startup and after each
+wake, and logs every tag it reads on serial as `NFC tag <UID>`. An em dash means
+the tag has not been assigned a song yet.
 
 | Tag | UID | Artist | Track |
 |---:|---|---|---|
