@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1640" height="2490" viewBox="0 0 1640 2490" role="img" aria-labelledby="title desc">
   <title id="title">NFC player power and connection drawing</title>
-  <desc id="desc">Functional wiring reference for the TC4420CPA and SN74AHCT125N, ESP32, SD, PN532, encoder, LED ring, N20 motor and four-ohm three-watt speaker. A protected VTC5A 1S2P pack feeds a TPS61088 JXL V1.10 set to 5 V. The load switch disconnects both converter input and the GPIO34 battery divider. A GPIO17-driven AO3401A P-MOSFET switches the peripheral 5 V rail SW_5V while the ESP32 stays on LOAD_5V. IP5306 is charger-only on the unswitched protected pack; OUT pins are unused and there is no KEY driver. Named supply nets connect across panels. This is not a verified clone-module schematic or a hardware low-voltage disconnect.</desc>
+  <desc id="desc">Functional wiring reference for the TC4420CPA and SN74AHCT125N, ESP32, SD, PN532, encoder, record switch, LED ring, N20 motor and four-ohm three-watt speaker. A protected VTC5A 1S2P pack feeds a TPS61088 JXL V1.10 set to 5 V. The load switch disconnects both converter input and the GPIO34 battery divider. A GPIO17-driven AO3401A P-MOSFET switches the peripheral 5 V rail SW_5V while the ESP32 stays on LOAD_5V. IP5306 is charger-only on the unswitched protected pack; OUT pins are unused and there is no KEY driver. Named supply nets connect across panels. This is not a verified clone-module schematic or a hardware low-voltage disconnect.</desc>
   <defs>
     <style>
       text { font-family: "Segoe UI", sans-serif; font-size: 16px; fill: #20262b; letter-spacing: 0; }
@@ -258,7 +258,7 @@
   <text x="80" y="683" class="small">no PSRAM conflict.</text>
   <text x="80" y="728" class="small warning">No 5 V on GPIOs.</text>
   <text x="80" y="775" class="small">Other GPIO nets appear</text>
-  <text x="80" y="798" class="small">in panels 3, 4 and 5.</text>
+  <text x="80" y="798" class="small">in panels 3, 4, 5 and 6.</text>
 
   <rect x="560" y="455" width="240" height="110" class="box"/>
   <text x="580" y="486" class="part">SD module</text>
@@ -431,6 +431,38 @@
   <text x="1100" y="1454" class="small warning">USB programming: disconnect the complete</text>
   <text x="1100" y="1477" class="small warning">player harness, not just the VIN wire.</text>
   <text x="1100" y="1508" class="small">Temporary shunt setup: see MANUAL_TESTS.md.</text>
+
+  <g id="record-switch">
+  <text x="40" y="1410" class="heading">6. Record switch (GPIO36)</text>
+  <text x="50" y="1448" class="small">ESP32 3V3</text>
+  <path d="M120 1443 H140 M180 1443 H200" class="supply"/>
+  <rect x="140" y="1433" width="40" height="20" fill="white" stroke="#26343c" stroke-width="2"/>
+  <text x="144" y="1428" class="small">100k</text>
+  <circle cx="200" cy="1443" r="3" class="dot"/>
+  <path d="M200 1443 H300" class="signal green"/>
+  <text x="306" y="1448" class="small">GPIO36</text>
+  <path d="M200 1443 V1466 M200 1474 V1530 H264 V1511" class="wire"/>
+  <path d="M186 1466 H214 M186 1474 H214" class="wire"/>
+  <text x="180" y="1478" class="small" text-anchor="end">100 nF</text>
+  <circle cx="250" cy="1443" r="3" class="dot"/>
+  <path d="M250 1443 V1466" class="signal green"/>
+  <circle cx="250" cy="1469" r="3" class="dot"/>
+  <text x="238" y="1473" class="tiny" text-anchor="end">NC</text>
+  <circle cx="284" cy="1469" r="3" fill="white" stroke="#26343c" stroke-width="2"/>
+  <text x="291" y="1473" class="tiny">NO (open)</text>
+  <circle cx="264" cy="1508" r="3" class="dot"/>
+  <path d="M264 1508 L251 1472" class="wire"/>
+  <text x="256" y="1524" class="tiny" text-anchor="end">COM</text>
+  <text x="296" y="1496" class="small">D2F-01L2 (SPDT)</text>
+  <text x="296" y="1513" class="tiny">at rest: record on</text>
+  <text x="296" y="1529" class="tiny">pressed: COM to NO</text>
+  <text x="200" y="1548" class="small">LOAD_GND</text>
+  <text x="440" y="1448" class="small">No record: ring presses lever, NC open = HIGH</text>
+  <text x="440" y="1472" class="small">Record placed: ring lifts, NC closed = LOW</text>
+  <text x="440" y="1496" class="small">Broken wire reads HIGH = no record</text>
+  <text x="440" y="1520" class="small">Pull-up to ESP32 3V3 only; no internal pull</text>
+  <text x="440" y="1544" class="small">Firmware debounces it for 50 ms</text>
+  </g>
 
   <line x1="40" y1="1560" x2="1600" y2="1560" class="rule"/>
   <text x="40" y="1590" class="small">Identical net labels connect across panels; differently named nets remain separate unless a wire/component joins them. See PINOUT.md.</text>

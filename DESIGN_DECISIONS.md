@@ -60,6 +60,37 @@ encoder unless its contacts/mounting are a real issue; no new encoder is require
 - Battery PCM/fuse selection requires cell and current data. A 3 A battery fuse
   is not equivalent to a 3 A 5 V output. Neither PCM nor a fuse stabilizes the rail.
 
+## Record presence switch
+
+The PN532 sits beside the motor, so a record's NFC tag is off-center and passes
+the reader only once per platter turn. Record presence therefore comes from a
+mechanical switch; the tag only identifies the record.
+
+- Two pins at 180° pass through the platter just outside the coupler head (about
+  10-11 mm from the axis) and stand about 1.5 mm proud, with rounded tops. Under
+  the platter each pin presses the inner arm of a small lever; the outer arms lift
+  one full ring that slides on the coupler head. Pins, levers and ring all turn
+  with the platter.
+- The ring must be a complete circle around the axis. The switch is fixed and the
+  platter stops at any angle, so a single lever would be over the switch only once
+  per turn and the reading would flicker while spinning.
+- An Omron D2F-01L2 (SPDT, simulated roller lever) is fixed below the ring, on the
+  top plate or under it with the lever through a slot. Slotted holes set the trip
+  point near the middle of the ring travel; point the lever along the direction of
+  rotation.
+- No record: a light spring pushes the ring down and holds the lever pressed, so NC
+  is open and GPIO36 reads HIGH. Record placed: its magnet pulls it onto the pins,
+  the levers lift the ring, NC closes and GPIO36 reads LOW. Nothing touches the
+  switch while a song plays, and lifting the platter off simply clears it.
+- A broken wire or missing switch reads HIGH, which means "no record", so a fault
+  can never start the motor.
+- Force budget: the ring spring must press the lever harder than the switch's
+  0.78 N maximum operating force, and the record magnet's pull at the pin height
+  must beat that spring through the lever ratio with margin. If it cannot, use the
+  low-force D2F-01FL2 (0.39 N maximum) or shorten the pin travel.
+- Pins, levers, pivots and springs must be non-magnetic (brass, phosphor bronze or
+  printed): the coupling magnets are only a few millimetres away.
+
 ## Boot-pin review
 
 | GPIO | Reason retained | Required condition |
@@ -78,6 +109,9 @@ available on some PSRAM modules; "DevKit V1" clone branding alone is insufficien
 Arduino/FreeRTOS APIs. `MotorControl` also injects a PWM port. The NFC task alone
 owns PN532 reads and communicates via a one-slot latest-state queue. Its stop
 request is atomic; no `volatile`-as-synchronization pattern is used.
+`RecordSwitch` reads GPIO36 and `Player` debounces it. Record presence comes only
+from that switch: placing a record starts a bounded search for its tag, lifting it
+pauses the song, and tag reads outside a search are ignored.
 
 PowerControl reads calibrated ADC millivolts through a 100k/47k divider on ADC1
 GPIO34; a 100 nF filter and 16-sample average reduce noise. Player handles startup
@@ -89,7 +123,10 @@ accurate charge-percentage mapping. The decoder/SD/NFC calls can still block,
 so sampling is not a hard real-time safety mechanism. Failures leave loads
 off and report an error; startup does not continue with missing prerequisites.
 
-Two-second startup is a target to measure, not a promise. Playback requires a
-tag, and the software must never spin the motor merely because it powered up.
+Two-second startup is a target to measure, not a promise. Audio requires a tag.
+The motor runs only for a song or, for at most `RECORD_SEARCH_MS` (5 s), to bring
+a newly placed record's tag over the reader; it never spins merely because the
+player powered up, so a record already on the platter at power-up must be lifted
+and placed again.
 No scheduler tricks, networking, or permanent dummy load are added to conceal
 power faults. Existing patterns, volume curve and three-play behavior are kept.

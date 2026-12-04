@@ -2,7 +2,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $checker = Join-Path $PSScriptRoot 'Check-Design.ps1'
 $temporary = Join-Path ([IO.Path]::GetTempPath()) ('nfc-design-checks-' + [guid]::NewGuid().ToString('N'))
-$cases = @('gpio12', 'duplicate', 'unsupported', 'adc-pin', 'adc-output', 'charger-pin', 'charger-output', 'help-pin', 'help-output', 'pinout', 'pinout-owner', 'bom', 'pulldown', 'strap', 'brownout')
+$cases = @('gpio12', 'duplicate', 'unsupported', 'adc-pin', 'adc-output', 'charger-pin', 'charger-output', 'help-pin', 'help-output', 'record-pin', 'record-output', 'pinout', 'pinout-owner', 'bom', 'pulldown', 'strap', 'brownout')
 try {
     foreach ($case in $cases) {
         $fixture = Join-Path $temporary $case
@@ -59,6 +59,16 @@ try {
                 $text = (Get-Content $pinsPath -Raw).Replace('AMP_ENABLE = 2;', 'AMP_ENABLE = 39;')
                 [IO.File]::WriteAllText($pinsPath, $text)
                 $expected = 'Input-only GPIO39'
+            }
+            'record-pin' {
+                $text = (Get-Content $pinsPath -Raw).Replace('RECORD_SWITCH = 36;', 'RECORD_SWITCH = 0;')
+                [IO.File]::WriteAllText($pinsPath, $text)
+                $expected = 'Record switch requires input-only GPIO36'
+            }
+            'record-output' {
+                $text = (Get-Content $pinsPath -Raw).Replace('AMP_ENABLE = 2;', 'AMP_ENABLE = 36;')
+                [IO.File]::WriteAllText($pinsPath, $text)
+                $expected = 'Input-only GPIO36'
             }
             'pinout' {
                 $path = Join-Path $fixture 'PINOUT.md'

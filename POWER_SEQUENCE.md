@@ -43,42 +43,46 @@ sampled every 250 ms (16 readings averaged); calibrated pack voltage is logged
 at boot and every 5 s while awake. Wiring and calibration must be completed
 before relying on the thresholds; a missing/zero reading prevents startup.
 
-## Tag-to-play sequence
+## Record-to-play sequence
 
-Before starting the motor, check the playback inhibit latch and the 3.50 V
-song-start threshold. A rejected user request plays `/player/low_battery.mp3`
-once, with motor/LEDs off, fixed volume 10 and a 10 s maximum duration. Removing
-the tag does not truncate the warning; a new tag or remove/re-present triggers
-a new request. An unchanged held tag does not loop it. Missing/failed warning
-audio stays inhibited. Hard low-battery sleep overrides any warning.
+Placing a record (the record switch on GPIO36 closes, debounced 50 ms) first
+checks the playback inhibit latch and the 3.50 V song-start threshold. A rejected
+placement plays `/player/low_battery.mp3` once, with motor/LEDs off, fixed volume
+10 and a 10 s maximum duration. Lifting the record does not truncate the warning;
+placing it again triggers a new request. A record left on the platter does not
+loop it. Missing/failed warning audio stays inhibited. Hard low-battery sleep
+overrides any warning.
 
-For a tag detected at/after ready, call that instant T:
+For a record placed at/after ready, call that instant P:
 
 | Time | Event |
 |---|---|
-| T | Stop old track, check path, LED black, start motor duty 60/255 |
-| T to T+600 ms | Motor duty rises non-blockingly to 230/255; audio remains muted |
-| T+600 ms or later | Open/begin MP3, gain zero, enable amp, start LED fill/brightness ramp |
+| P | LED black, start motor duty 60/255; the reader looks for the record's tag |
+| P to P+600 ms | Motor duty rises non-blockingly to 230/255; audio remains muted |
+| Tag read at T, within P+5 s | Check the track path; the motor keeps turning |
+| max(T, P+600 ms) | Open/begin MP3, gain zero, enable amp, start LED fill/brightness ramp |
 | Next 1000 ms | Audio gain fades to selected volume and LEDs reach normal brightness |
 
-If a tag is already on the reader, nominal first audio can be around 1.2 s after
-`setup()`, with full volume around 2.2 s, plus any SD/PN532/decoder delays. NFC
-scan latency is additional. Measure before promising a strict two-second start.
-No tag means idle: neither motor nor audio runs at boot. Removing the tag during
-a first-start ramp cancels it; changing tag replaces it. Three plays are followed
-by idle, and re-presenting the tag is required to start again. Replays also
-ramp/fade.
+The off-center tag passes the reader once per turn (about 1.8 s at 33 RPM), so
+first audio is 0.6 s to roughly 4 s after placement, plus any SD/PN532/decoder
+delays; a tag already over the reader is used at once. Measure before promising a
+strict start time. If no tag is read within `RECORD_SEARCH_MS` (5 s) the motor
+stops, and nothing happens until the record is lifted and placed again. No record
+means idle: neither motor nor audio runs at boot, and a record already on the
+platter at power-up must be lifted and placed again. Lifting the record during the
+first search or ramp cancels it. Tags read after a song is chosen are ignored.
+Three plays are followed by idle, and the record must be lifted and placed again
+to start again. Replays also ramp/fade.
 
-Removing the tag while a song plays stops the motor, mutes the amp and pauses the
-decoder (the LEDs fade to standby). The same tag within `TAG_RESUME_MS` (5 s)
-ramps the motor again and, once it is ready, continues from the same point with
-the normal 1 s fade-in. Lifting the tag during that resume ramp pauses again and
-restarts the 5 s window. When the window ends, or a different tag arrives, the
-paused song is dropped and the next presentation starts it from the beginning.
-The window is counted from the reader's "tag gone" report, which comes two missed
-scans (150 ms apart) after the physical lift.
+Lifting the record while a song plays stops the motor, mutes the amp and pauses
+the decoder after the 50 ms debounce (the LEDs fade to standby). Placing it again
+within `TAG_RESUME_MS` (5 s) spins the motor and searches; when the same tag is
+read and the motor is ready, the song continues from the same point with the
+normal 1 s fade-in. Lifting it again before that pauses again and restarts the
+5 s window. When the window ends, the search finds no tag, or a different tag is
+read, the paused song is dropped; a different record starts its own song.
 
-If voltage stays below 3.50 V for 5 s, the controller stops any song/ramp,
+If voltage stays below 3.50 V for 5 s, the controller stops any song/search/ramp,
 turns LEDs off and latches song inhibition while leaving NFC available. Automatic
 song repeats do not trigger repeated warnings or bypass the battery check.
 The latch survives normal deep-sleep wake in RTC memory. Voltage rebound after

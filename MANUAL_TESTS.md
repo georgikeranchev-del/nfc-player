@@ -282,7 +282,7 @@ $$
    ground or a wrong resistor value. Use the 3.70 V row if the spread is small. A
    result outside 800-1200 means a wiring or value error, not a reason to relax
    the limit.
-7. **Enter it** at [config.h](firmware/nfc_player/config.h#L23), upload again and
+7. **Enter it** at [config.h](firmware/nfc_player/config.h#L29), upload again and
    repeat the check at 4.10, 3.70 and 3.50 V. Accept if the reported value is within
    about 30 mV of the meter. Also look at 3.35 V, close to the cutoff: about 50 mV
    there is a reasonable bench target. One factor cannot fix large nonlinearity.
@@ -310,22 +310,23 @@ healthy pack counts as "low". Read the current pack voltage from the serial log 
 
 | Constant | Normal | Temporary test value |
 |---|---|---|
-| `BATTERY_START_MIN_MV` ([line 27](firmware/nfc_player/config.h#L27)) | 3500 | pack + 150 mV (4050) |
-| `BATTERY_RECOVER_MV` ([line 33](firmware/nfc_player/config.h#L33)) | 3700 | start-min + 150 mV (4200), and below 4600 |
+| `BATTERY_START_MIN_MV` ([line 33](firmware/nfc_player/config.h#L33)) | 3500 | pack + 150 mV (4050) |
+| `BATTERY_RECOVER_MV` ([line 40](firmware/nfc_player/config.h#L40)) | 3700 | start-min + 150 mV (4200), and below 4600 |
 
 The compile-time checks keep the order CRITICAL < LOW < START_MIN < RECOVER < 4600, so
 a bad combination will not build. Upload with the harness disconnected and only the
 DevKit USB connected (the usual programming rule), remove USB, reconnect and test.
-To test the hard cutoff instead, set `BATTERY_LOW_MV` (line 28) above the pack
+To test the hard cutoff instead, set `BATTERY_LOW_MV` (line 34) above the pack
 voltage with START_MIN above it. **Restore all values to the normal column afterwards
 and upload again.**
 
 Checks:
-- **Warning file:** put a short `/player/low_battery.mp3` on the SD card. Present a
-  tag: the warning must play once at fixed volume 10 with motor and LEDs off, not
-  the song. Remove and re-present for another warning; a tag left in place must not
-  loop it. Removing the tag mid-warning must not cut it short. It stops by itself
-  after 10 s; a missing or corrupt file stays silent and the song never plays.
+- **Warning file:** put a short `/player/low_battery.mp3` on the SD card. Place a
+  record: the warning must play once at fixed volume 10 with motor and LEDs off, not
+  the song. Lift and place it again for another warning; a record left on the
+  platter must not loop it. Lifting the record mid-warning must not cut it short. It
+  stops by itself after 10 s; a missing or corrupt file stays silent and the song
+  never plays.
 - **Song cut-off:** start a song at a healthy voltage, then make the pack count as
   low for 5 s: playback must stop while the NFC reader stays active. A dip shorter
   than 5 s must not stop a playing song.
@@ -382,16 +383,17 @@ and NFC delays. A 2 s motor ramp therefore cannot meet a 2 s total startup targe
 |---|---|---|
 | B1 | Player disconnected: test protected pack/TPS61088 with SW_LOAD and a known, rated dummy load, increasing only within the module/pack/wiring ratings. | Clean startup and stable 5 V at intended load and operating input range; no excessive voltage, cycling or heating. |
 | B2 | Connect ESP32, calibrated divider, SD, PN532, buffers, amp and ring; leave motor disconnected. Cold-start without a tag and remain awake/idle for at least 2 minutes. | Motor command off, amp muted, no resets; TPS61088 sustains the rail without KEY pulses. All connected GPIO peripherals remain powered. |
-| B3 | Power off, connect motor with belt removed. Trial 1000 ms ramp using a known tag/MP3 and the quiet settings below; make five starts from rest. | Repeatable unassisted rotation, acceptable rail/current traces, no abnormal heat. Remove the tag during a ramp to confirm drive is cancelled. |
+| B3 | Power off, connect motor with belt removed. Trial 1000 ms ramp using a known tag/MP3 and the quiet settings below; make five starts from rest. | Repeatable unassisted rotation, acceptable rail/current traces, no abnormal heat. Lift the record during a ramp to confirm drive is cancelled. |
 | B4 | Fit the real belt/platter. Compare 600, 1000 and, only if useful, 2000 ms; make five starts per candidate with the quiet settings and comparable cell voltage. Skip a candidate after an unsafe result. | Record breakaway and acceleration, not just absence of brownout. Select the shortest reliable ramp with acceptable supply margin; do not hand-start the platter. |
 | B5 | Restore normal audio/LED settings. Test the selected ramp at the loudest intended volume and brightest enabled pattern, with a full cell and again near the chosen lower operating limit. Make ten starts at each condition. | All starts succeed; motor load plus audio/LED fade causes no reset, audio dropout, LED corruption, rail violation or protection trip. Record battery sag and component temperatures. |
-| B6 | Run representative playback for 10 minutes, extending to 30 minutes only if stable; exercise all three repeats, tag changes, removal during ramp and missing MP3. | Replays remain reliable; temperature stays within component/cell limits without continuing abnormal rise. No tag or missing MP3 means motor off. For approximate speed, ten platter turns take about 18 s. |
+| B6 | Run representative playback for 10 minutes, extending to 30 minutes only if stable; exercise all three repeats, record changes, lifting during the ramp, a record without a tag and a missing MP3. | Replays remain reliable; temperature stays within component/cell limits without continuing abnormal rise. No tag within 5 s or a missing MP3 means motor off. For approximate speed, ten platter turns take about 18 s. |
 | B7 | Test 1.5 s hold/release sleep and 5-minute idle sleep. Observe rails/current for at least 60 s, then wake by encoder with a healthy pack. | Motor/amp off, LEDs black; normal encoder wake works while powered. Measure remaining draw; do not assume TPS61088 turns off. SW_LOAD must remove boost and divider input together. |
 | B8 | Perform the battery ADC calibration and cutoff procedure above with a substitute supply, not by over-discharging cells. | Verified voltage accuracy, startup refusal, dip filtering, shutdown and no button wake in low-battery sleep. Record residual current and switch off afterward. |
 | B9 | Perform the soft inhibition/warning test above. | One bounded warning per new request; no motor, song replay or voltage-rebound unlock. Missing warning remains fail-closed. |
-| B10 | Move the existing button from IP5306 KEY to GPIO39 and LOAD_GND with a 10k pull-up to 3V3, remove the old KEY transistor circuit from GPIO17 (it now drives the peripheral switch), and put `/player/help.mp3` on the SD card. Press while idle, during help, during a song, with a tag present, and with the file removed. Hold it while powering on. | Help plays at the set volume with the motor off; a second press stops it; a tag stops it and starts that song; presses during songs do nothing; a missing file only logs; a button held at power-on does nothing until released. Check GPIO39 reads HIGH idle and LOW pressed, and that there is no 5 V on it. |
+| B10 | Move the existing button from IP5306 KEY to GPIO39 and LOAD_GND with a 10k pull-up to 3V3, remove the old KEY transistor circuit from GPIO17 (it now drives the peripheral switch), and put `/player/help.mp3` on the SD card. Press while idle, during help, during a song, with a record on the platter, and with the file removed. Hold it while powering on. | Help plays at the set volume with the motor off; a second press stops it; placing a record stops it and starts that record; presses during songs do nothing; a missing file only logs; a button held at power-on does nothing until released. Check GPIO39 reads HIGH idle and LOW pressed, and that there is no 5 V on it. |
 | B11 | Peripheral switch, with a meter and scope on LOAD_5V and SW_5V (battery only, no USB). Before assembly of loads, check SW_5V is ~0 V with GPIO17 floating. Then power on, let it sleep (hold encoder), and wake it. Repeat with a low-battery start (supply the divider below 3.30 V). Measure battery current in deep sleep. | SW_5V is 0 V in reset and deep sleep and ~5 V within a few ms of boot; LOAD_5V dips stay above the ESP32 brownout level at turn-on (no reset loop); the P-MOSFET stays cool at peak motor/LED/amp load; SD/PN532 initialize on each wake; a low-battery start never raises SW_5V; sleep current is lower than before the switch. |
-| B12 | Tag pause/resume with a known tag/MP3 at normal volume and the real belt/platter. While a song plays, lift the tag and replace it after about 2 s, then again after about 4 s. Lift it, replace it and lift it again during the motor ramp, then replace it within 5 s. Lift it and leave it off for more than 6 s, then replace it. Lift it and put a different tag on. | Lifting stops the motor and silences the amp at once, with no pop or leftover sound. The same tag within 5 s ramps the motor, then continues from the same point with a 1 s fade-in. A lift during the ramp pauses again, and a replacement within 5 s of that lift still resumes. After more than 5 s away the song is stopped and the next presentation starts from the beginning. A different tag starts its own song. Note the window as seen at the platter: it is counted from the reader's "tag gone" report, estimated at 0.2-0.4 s after the lift. |
+| B12 | Record pause/resume with a known record/MP3 at normal volume and the real platter. While a song plays, lift the record and place it again after about 2 s, then again after about 4 s. Lift it, place it and lift it again before the song resumes, then place it within 5 s. Lift it and leave it off for more than 6 s, then place it. Lift it and place a different record. | Lifting stops the motor and silences the amp at once (about 50 ms), with no pop or leftover sound. The same record within 5 s spins up, finds its tag and continues from the same point with a 1 s fade-in. A lift before it resumes pauses again, and placing it within 5 s of that lift still resumes. After more than 5 s away the song is stopped and the next placement starts from the beginning. A different record starts its own song. |
+| B13 | Record switch, wired as in [WIRING.md](WIRING.md#record-switch). First with a meter: COM-NC with the platter empty and with a record on, at four platter angles. Then on the player: place records at several angles, place a record whose tag has no MP3 and one without a tag, power up with a record already on, and lift a record during its search. | Empty platter: NC open (GPIO36 HIGH); record on: NC closed (LOW) at every angle, and the record seats fully with the pins pressed every time. Placing starts the motor at once and the song within about two turns; no tag within 5 s or a missing MP3 stops the motor until the record is lifted and placed again. A record on the platter at power-up does not spin the motor. Lifting during the search stops it. The ring does not touch the switch while a song plays. |
 
 For B3/B4 only, set `INITIAL_VOLUME = 0`, `LED_BRIGHTNESS = 0` AND
 `LED_START_BRIGHTNESS = 0` in the test image. Both LED values must be zero to pass

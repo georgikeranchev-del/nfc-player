@@ -14,6 +14,10 @@ void Player::begin(uint32_t now) {
   buttonArmed_ = !buttonRaw_;
   helpRaw_ = helpStable_ = Encoder.helpPressed();
   helpChanged_ = now;
+  Record.begin();
+  // A record already on the platter at power-up must be lifted and placed again before the motor runs.
+  recordRaw_ = recordStable_ = Record.present();
+  recordChanged_ = now;
   Leds.begin();
   Leds.mode(LedMode::Off, now);
   if (!powerReady) { fail("Power monitoring initialization failed", now); return; }
@@ -94,7 +98,7 @@ void Player::checkPlaybackBattery(uint32_t now) {
   Power.inhibitPlayback(true);
   softBatteryPending_ = false;
   error_ = "Low battery; songs inhibited";
-  if (state_ == PlayerState::MotorRamp || state_ == PlayerState::Playing ||
+  if (state_ == PlayerState::MotorRamp || state_ == PlayerState::Playing || state_ == PlayerState::Searching ||
       state_ == PlayerState::TagPaused || state_ == PlayerState::Help) {
     stopTrack(now, LedMode::Off);
     state_ = PlayerState::Idle;
@@ -166,26 +170,96 @@ void Player::requestHelp(uint32_t now) {
   state_ = PlayerState::Help;
 }
 
-void Player::startTrack(uint32_t now, bool userRequest) {
+void Player::startTrack(uint32_t now) {
   stopTrack(now, LedMode::Off);
   if (Power.playbackInhibited() || Power.batteryMillivolts() < Config::BATTERY_START_MIN_MV) {
     Power.inhibitPlayback(true);
-    if (userRequest) playBatteryWarning(now);
-    else {
-      error_ = "Low battery; songs inhibited";
-      state_ = PlayerState::Idle;
-      lastActivity_ = now;
-    }
+    error_ = "Low battery; songs inhibited";
+    state_ = PlayerState::Idle;
+    lastActivity_ = now;
     return;
   }
   if (!Storage.exists(path_)) {
-    error_ = "Track not found; remove and re-present tag after fixing SD";
+    error_ = "Track not found; lift and place the record again after fixing SD";
     state_ = PlayerState::Idle;
     Leds.mode(LedMode::Standby, now);
     return;
   }
   Motor.start(now);
   lastActivity_ = now;
+  state_ = PlayerState::MotorRamp;
+}
+
+void Player::recordSwitch(uint32_t now) {
+  bool present = Record.present();
+  if (present != recordRaw_) { recordRaw_ = present; recordChanged_ = now; }
+  if (now - recordChanged_ < Config::RECORD_DEBOUNCE_MS || recordStable_ == present) return;
+  recordStable_ = present;
+  lastActivity_ = now;
+  error_ = "";
+  if (present) recordPlaced(now);
+  else recordLifted(now);
+}
+
+void Player::recordPlaced(uint32_t now) {
+  if (state_ != PlayerState::Idle && state_ != PlayerState::Help && state_ != PlayerState::TagPaused) return;
+  if (state_ == PlayerState::TagPaused) {
+    // The paused song is kept; the search below resumes it if the same tag comes round.
+    Leds.mode(LedMode::Off, now);
+  } else {
+    stopTrack(now, LedMode::Off);
+    if (Power.playbackInhibited() || Power.batteryMillivolts() < Config::BATTERY_START_MIN_MV) {
+      Power.inhibitPlayback(true);
+      playBatteryWarning(now);
+      return;
+    }
+  }
+  Motor.start(now);
+  searchAt_ = now;
+  state_ = PlayerState::Searching;
+}
+
+void Player::recordLifted(uint32_t now) {
+  // A tag still reported from the lifted record must not identify the next one.
+  tagUid_[0] = '\0';
+  // A resume search or ramp still holds the paused song, so a lift then pauses again; a first start has nothing to keep.
+  bool pausable = state_ == PlayerState::Playing || (state_ == PlayerState::MotorRamp && resumePending_) ||
+      (state_ == PlayerState::Searching && pausedUid_[0] != '\0');
+  if (pausable) {
+    memcpy(pausedUid_, uid_, sizeof(pausedUid_));
+    Audio.pause();
+    Motor.stop();
+    Leds.mode(LedMode::Stopping, now);
+    tagPausedAt_ = now;
+    resumePending_ = false;
+    state_ = PlayerState::TagPaused;
+  } else if (state_ != PlayerState::BatteryWarning && state_ != PlayerState::Help &&
+             state_ != PlayerState::TagPaused) {
+    stopTrack(now, Power.playbackInhibited() ? LedMode::Off : LedMode::Stopping);
+    state_ = PlayerState::Idle;
+  }
+}
+
+void Player::tagFound(uint32_t now) {
+  if (pausedUid_[0] != '\0' && strcmp(pausedUid_, tagUid_) == 0) {
+    pausedUid_[0] = '\0';
+    resumePending_ = true;
+    state_ = PlayerState::MotorRamp;
+    return;
+  }
+  // A different record replaces any paused song; the motor keeps turning from the search.
+  Audio.stop();
+  pausedUid_[0] = '\0';
+  memcpy(uid_, tagUid_, sizeof(uid_));
+  snprintf(path_, sizeof(path_), "%s/%s.mp3", Config::TRACK_DIRECTORY, uid_);
+  plays_ = 0;
+  Leds.selectPattern();
+  if (!Storage.exists(path_)) {
+    stopTrack(now, LedMode::Standby);
+    error_ = "Track not found; lift and place the record again after fixing SD";
+    state_ = PlayerState::Idle;
+    return;
+  }
   state_ = PlayerState::MotorRamp;
 }
 
@@ -234,44 +308,22 @@ void Player::tick(uint32_t now) {
     default: break;
   }
 
+  recordSwitch(now);
   TagState tag;
   if (Nfc.poll(tag)) {
     tag.uid[sizeof(tag.uid) - 1] = '\0';
+    memcpy(tagUid_, tag.uid, sizeof(tagUid_));
+  }
+
+  if (state_ == PlayerState::Searching) {
     lastActivity_ = now;
-    if (strcmp(uid_, tag.uid) != 0) {
-      // A resume ramp still holds the paused song, so a lift then pauses again; a first-start ramp has nothing to keep.
-      bool pausable = state_ == PlayerState::Playing || (state_ == PlayerState::MotorRamp && resumePending_);
-      if (tag.uid[0] == '\0' && pausable) memcpy(pausedUid_, uid_, sizeof(pausedUid_));
-      bool resumeTag = tag.uid[0] != '\0' && state_ == PlayerState::TagPaused &&
-          strcmp(pausedUid_, tag.uid) == 0 && now - tagPausedAt_ <= Config::TAG_RESUME_MS;
-      memcpy(uid_, tag.uid, sizeof(uid_));
-      error_ = "";
-      if (uid_[0] == '\0') {
-        if (pausable) {
-          Audio.pause();
-          Motor.stop();
-          Leds.mode(LedMode::Stopping, now);
-          tagPausedAt_ = now;
-          resumePending_ = false;
-          state_ = PlayerState::TagPaused;
-        } else if (state_ != PlayerState::BatteryWarning && state_ != PlayerState::Help) {
-          stopTrack(now, Power.playbackInhibited() ? LedMode::Off : LedMode::Stopping);
-          state_ = PlayerState::Idle;
-        }
-      } else {
-        if (resumeTag) {
-          Motor.start(now);
-          Leds.mode(LedMode::Off, now);
-          resumePending_ = true;
-          state_ = PlayerState::MotorRamp;
-          pausedUid_[0] = '\0';
-        } else {
-          snprintf(path_, sizeof(path_), "%s/%s.mp3", Config::TRACK_DIRECTORY, uid_);
-          plays_ = 0;
-          Leds.selectPattern();
-          startTrack(now, true);
-        }
-      }
+    Motor.tick(now);
+    if (tagUid_[0] != '\0') {
+      tagFound(now);
+    } else if (now - searchAt_ >= Config::RECORD_SEARCH_MS) {
+      stopTrack(now, Power.playbackInhibited() ? LedMode::Off : LedMode::Standby);
+      error_ = "No NFC tag found on the record; lift and place it again";
+      state_ = PlayerState::Idle;
     }
   }
 
@@ -288,7 +340,7 @@ void Player::tick(uint32_t now) {
       resumePending_ = false;
       if (!audioStarted) {
         stopTrack(now, LedMode::Standby);
-        error_ = "MP3 start or resume failed; remove and re-present tag to retry";
+        error_ = "MP3 start or resume failed; lift and place the record again to retry";
         state_ = PlayerState::Idle;
       } else {
         Leds.mode(LedMode::Starting, now);
@@ -298,7 +350,7 @@ void Player::tick(uint32_t now) {
   } else if (state_ == PlayerState::Playing) {
     lastActivity_ = now;
     if (!Audio.tick(now)) {
-      if (++plays_ < Config::MAX_PLAYS) startTrack(now, false);
+      if (++plays_ < Config::MAX_PLAYS) startTrack(now);
       else { stopTrack(now, LedMode::Standby); state_ = PlayerState::Idle; }
     }
   } else if (state_ == PlayerState::Help) {

@@ -633,13 +633,38 @@ existing NO button --- LOAD_GND
 Reuse the existing momentary button, but move it from the IP5306 KEY pad: one
 lead to GPIO39 and the other to LOAD_GND, with a 10k pull-up to ESP32 3V3.
 IP5306 KEY can sit above 3.3 V, so it must never share a node with the GPIO.
-GPIO39 has no internal pull-up, so the resistor is required. GPIO36 is the other
-free input-only pin. A spare 100 nF ceramic from GPIO39 to GND is optional;
+GPIO39 has no internal pull-up, so the resistor is required. GPIO36, the other
+input-only pin, reads the [record switch](#record-switch). A spare 100 nF ceramic
+from GPIO39 to GND is optional;
 Espressif documents glitches on GPIO36/39 in some ADC and sleep cases, and the
 40 ms software debounce covers them. This button cannot wake deep sleep.
 
 If any part of the old transistor circuit stays on GPIO17, remove it: the
 2N7000 gate and its 100k pulldown must be the only load on that pin.
+
+### Record switch
+
+```text
+ESP32 3V3 --100k--+-- GPIO36 (input only)
+                  |
+                  +-- 100 nF ------------------ LOAD_GND
+                  |
+                  +-- NC [D2F-01L2 SPDT] COM -- LOAD_GND
+                         NO: not connected
+```
+
+Solder COM to LOAD_GND and NC to GPIO36; leave NO unconnected. GPIO36 has no
+internal pull-up, so the 100k to ESP32 3V3 is required; put the 100 nF close to
+the ESP32. With the platter empty the ring holds the lever pressed, NC is open and
+GPIO36 reads HIGH; a placed record lifts the ring, NC closes and GPIO36 reads LOW.
+A broken wire reads as no record. A record left on the platter through deep sleep
+draws about 33 uA through the pull-up. Run a twisted pair to the switch, away from
+the motor leads. Firmware debounces the input for 50 ms, which also covers the
+GPIO36 glitches above. GPIO36 is not a wake source. The mechanism and force budget
+are in [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md#record-presence-switch).
+
+Before connecting the ESP32, check with a meter: COM to NC is open with the
+platter empty and closed with a record on it, at several platter angles.
 
 ## SD, PN532 and decoupling
 

@@ -63,3 +63,8 @@ struct IEncoder {
   virtual bool helpPressed() const = 0;
   virtual int8_t delta(uint32_t now) = 0;
 };
+struct IRecordSwitch {
+  virtual ~IRecordSwitch() = default;
+  virtual void begin() = 0;
+  virtual bool present() const = 0;
+};

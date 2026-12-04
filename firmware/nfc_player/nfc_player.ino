@@ -6,6 +6,7 @@
 #include "nfc.h"
 #include "storage.h"
 #include "encoder.h"
+#include "record_switch.h"
 
 PowerControl Power;
 Esp32Pwm MotorPwm;
@@ -15,7 +16,8 @@ AudioPlayer Audio;
 NfcReader Nfc;
 SdStorage Storage;
 EncoderInput Encoder;
-Player Application(Power, Motor, Leds, Audio, Nfc, Storage, Encoder);
+RecordSwitch Record;
+Player Application(Power, Motor, Leds, Audio, Nfc, Storage, Encoder, Record);
 
 void setup() { Application.begin(millis()); }
 

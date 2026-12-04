@@ -5,8 +5,8 @@ GPIO numbers are ESP32 signal names, NOT physical header positions; clone-board
 layouts vary. Classic ESP32/WROOM without PSRAM remains the working assumption,
 not a verified module identity. GPIO16 must be available, not used by PSRAM.
 GPIO17 now drives the peripheral 5 V switch (PERIPH_POWER); remove any previous
-IP5306 KEY-driver connection from it. GPIO36 is the only free input-only pin and
-no output-capable pin remains free.
+IP5306 KEY-driver connection from it. GPIO36, the last free input-only pin, now
+reads the record switch; no free GPIO remains.
 
 The symbol, GPIO and component columns are checked against
 [firmware/nfc_player/pins.h](firmware/nfc_player/pins.h) and
@@ -37,6 +37,7 @@ Component IDs correspond to [BOM.csv](BOM.csv).
 | ENCODER_DT | 33 | ENC1 | Green | Encoder B/DT; common to GND. |
 | BATTERY_ADC | 34 | R_BAT_TOP | Green | ADC1_CH6; 100k from SW_BAT+ to ADC node; 47k and 100nF from node to LOAD_GND. Input only; no internal pull resistors. About 1.343V at a 4.20V pack. |
 | CHARGER_PRESENT | 35 | Q_VBUS | Green | 2N7000 drain with 100k pull-up to ESP32 3V3 only; LOW means IP5306 USB VBUS is present. Gate: VBUS through 10k, 100k gate-to-GND; source to LOAD_GND. Take VBUS from the IP5306 USB input, not OUT+. Input only, RTC wake capable, no internal pull. Never connect VBUS directly to a GPIO. |
+| RECORD_SWITCH | 36 | SW_RECORD | Green | Omron D2F-01L2 NC contact to GPIO36 and COM to LOAD_GND; NO stays open. External 100k pull-up to ESP32 3V3 and 100 nF to LOAD_GND. The platter ring holds the lever pressed with no record (NC open, HIGH); a placed record lifts the ring (NC closed, LOW). Input only, no internal pull; a broken wire reads HIGH, which means no record. |
 | HELP_BUTTON | 39 | SW_HELP | Green | Existing momentary NO button between GPIO39 and LOAD_GND, with an external 10k pull-up to ESP32 3V3; LOW means pressed. Input only, no internal pull. A short press while idle plays /player/help.mp3. Disconnect the button from IP5306 KEY, which can sit above 3.3 V. |
 <!-- PINOUT:END -->
 
@@ -89,6 +90,7 @@ GPIO21 --> AHCT125 channel 1 --> 330 ohm --> ring DIN
 GPIO2  --> AHCT125 channel 2 -------------> amplifier SD
 GPIO4  --> encoder push switch --> LOAD_GND
 GPIO17 --> 2N7000 gate (peripheral 5 V switch)
+GPIO36 <-- record switch NC, COM --> LOAD_GND (100k to 3V3, 100 nF to LOAD_GND)
 
 LOAD_GND --> module grounds, buffer/driver grounds, divider return
 ESP32 3V3 --> encoder breakout VCC, only if it needs power

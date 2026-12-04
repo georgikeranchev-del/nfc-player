@@ -20,6 +20,9 @@ constexpr uint32_t BUTTON_DEBOUNCE_MS = 40;
 constexpr uint32_t BUTTON_HOLD_MS = 1500;
 constexpr uint32_t TAG_RESUME_MS = 5000;
 constexpr uint32_t ENCODER_DEBOUNCE_MS = 2;
+constexpr uint32_t RECORD_DEBOUNCE_MS = 50;
+// Motor ramp plus about two platter turns at 33 RPM, so the record's off-center tag passes the reader.
+constexpr uint32_t RECORD_SEARCH_MS = 5000;
 
 constexpr uint32_t BATTERY_DIVIDER_TOP_OHMS = 100000;
 constexpr uint32_t BATTERY_DIVIDER_BOTTOM_OHMS = 47000;
@@ -66,7 +69,8 @@ constexpr uint32_t LED_START_MS = 1000;
 constexpr uint32_t LED_STOP_MS = 500;
 constexpr uint16_t LED_PATTERN_MASK = 0x0FFF;
 
-constexpr uint32_t NFC_SCAN_MS = 150;
+// Fast polling gives several reads while the off-center tag passes the reader.
+constexpr uint32_t NFC_SCAN_MS = 50;
 constexpr uint16_t NFC_READ_TIMEOUT_MS = 50;
 constexpr uint8_t NFC_MISSING_READS = 2;
 constexpr uint8_t NFC_RETRY_COUNT = 1;
@@ -95,6 +99,8 @@ static_assert(BATTERY_SOFT_HOLD_MS >= BATTERY_SAMPLE_MS && LOW_BATTERY_MAX_MS > 
               "Invalid low-battery warning settings");
 static_assert(HELP_MAX_MS > AUDIO_FADE_MS && HELP_MAX_MS < IDLE_SLEEP_MS, "Invalid help playback limit");
 static_assert(TAG_RESUME_MS > 0, "Tag resume window must be positive");
+static_assert(RECORD_DEBOUNCE_MS > 0 && RECORD_SEARCH_MS > MOTOR_RAMP_MS,
+              "Record search must outlast the motor ramp");
 static_assert(MIN_VOLUME <= INITIAL_VOLUME && INITIAL_VOLUME <= MAX_VOLUME && MAX_VOLUME > 0,
               "Invalid volume settings");
 static_assert(MAX_VOLUME <= VOLUME_SCALE && VOLUME_SCALE > 0,

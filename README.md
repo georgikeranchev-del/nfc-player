@@ -43,7 +43,8 @@ require a firmware or pin-map change.
    are different decisions; do not buy an arbitrary protection board/fuse rating.
 3. Follow [POWER_SEQUENCE.md](POWER_SEQUENCE.md) for cold-start versus powered
    sleep, including the timing limits. Use [MANUAL_TESTS.md](MANUAL_TESTS.md) for
-   all manual hardware tests. Motor/audio require an NFC tag.
+   all manual hardware tests. Motor/audio require a record on the platter (record
+   switch) and its NFC tag.
 4. Review [KNOWN_ISSUES.md](KNOWN_ISSUES.md). This is not an electrically certified
    schematic. Do not order a PCB from the old KiCad files.
 
@@ -58,7 +59,7 @@ Do not copy the old monolithic sketch into this directory; it defines another
    battery divider/calibration/cutoffs, loop count, LED count/pattern mask and motor run duty.
 - [pins.h](firmware/nfc_player/pins.h): the one GPIO map, with compile-time checks.
 - [player.cpp](firmware/nfc_player/player.cpp): orchestration and sequencing.
-- `power`, `motor`, `leds`, `audio`, `nfc`, `storage`, `encoder`: hardware adapters.
+- `power`, `motor`, `leds`, `audio`, `nfc`, `storage`, `encoder`, `record_switch`: hardware adapters.
 - [interfaces.h](firmware/nfc_player/interfaces.h): dependency-injection contracts.
 
 The composition root creates objects and injects them into `Player`. Calls such
@@ -66,19 +67,27 @@ as `Motor.stop()` go through an `IMotor&`; native tests inject fakes. Merely usi
 object syntax would not be dependency injection. A separate `IPwm` lets the real
 motor ramp algorithm run in tests without Arduino.
 
-MP3 files belong at `/player/<UPPERCASE_UID>.mp3` on the SD card. Default behavior:
-three plays, 600 ms motor ramp, 1 s audio fade, 5-minute idle sleep, 1.5 s encoder
-hold then release to sleep. Lifting a playing song's tag pauses the audio and
-stops the motor; presenting the same tag within 5 seconds resumes from that point
-after the motor ramps up. Lifting it again during that ramp-up pauses again and
-restarts the 5 seconds. After 5 seconds, playback is stopped and a later
-presentation starts the song over. A held wake button must first be released to
-arm a new long press. Brownout protection is NOT disabled.
+MP3 files belong at `/player/<UPPERCASE_UID>.mp3` on the SD card. A record switch
+on GPIO36 (an Omron D2F-01L2 under a ring that two pins in the platter lift; see
+[DESIGN_DECISIONS.md](DESIGN_DECISIONS.md#record-presence-switch) and
+[WIRING.md](WIRING.md#record-switch)) reports when a record is on the platter; the
+record's off-center NFC tag only identifies it. Placing a record starts the motor
+and the reader looks for the tag for up to 5 s, the ramp plus about two turns. The
+song starts once the tag is read; otherwise the motor stops until the record is
+lifted and placed again. A record already on the platter at power-up is ignored
+until it is lifted and placed again. Default behavior: three plays, 600 ms motor
+ramp, 1 s audio fade, 5-minute idle sleep, 1.5 s encoder hold then release to
+sleep. Lifting a playing record pauses the audio and stops the motor within about
+50 ms; placing the same record within 5 seconds spins up, finds its tag and
+resumes from that point. Lifting it again before the song resumes pauses again
+and restarts the 5 seconds. After 5 seconds, playback is stopped and a later
+placement starts the song over. A held wake button must first be released to arm
+a new long press. Brownout protection is NOT disabled.
 
 A short press of the help button (GPIO39) while idle plays `/player/help.mp3`
 at the current volume, for at most 2 minutes, with the motor off. Press again to
-stop it; the encoder adjusts its volume; presenting a tag stops it and starts
-that song. It is ignored during songs, warnings and sleep. Below the song-start
+stop it; the encoder adjusts its volume; placing a record stops it and starts
+that record. It is ignored during songs, warnings and sleep. Below the song-start
 voltage it plays the low-battery warning instead. Supply the file yourself; a
 missing file is reported on serial and plays nothing. See
 [WIRING.md](WIRING.md#help-button).
@@ -86,7 +95,7 @@ missing file is reported on serial and plays nothing. See
 Power is now TPS61088 JXL V1.10 at 5 V from a protected VTC5A 1S2P pack; IP5306 is
 charger-only with its OUT unused. **Wire and calibrate the GPIO34 battery divider
 before running this firmware.** See [WIRING.md](WIRING.md#battery-voltage-divider).
-New songs require at least 3.50 V. Below that, a tag presentation plays
+New songs require at least 3.50 V. Below that, placing a record plays
 `/player/low_battery.mp3` once at volume 10, with motor/LEDs off. Below 3.50 V
 for 5 s during a song stops playback and latches inhibition. Boot above 3.30 V
 but below 3.50 V initializes only for this warning/idle behavior, not songs.
@@ -110,7 +119,7 @@ The supplied tag UIDs and assigned songs are listed in the rendered
 
 ## No-tag idle and USB
 
-After successful initialization with no tag, motor PWM stays at zero and the
+After successful initialization with no record placed, motor PWM stays at zero and the
 amplifier stays in shutdown. The LED ring shows its dim standby animation (off
 when low-battery-inhibited), NFC
 polling continues, and battery voltage is sampled every 250 ms while awake.
@@ -119,7 +128,7 @@ After five minutes without activity, the firmware enters normal button-wake slee
 and switches the peripheral rail off.
 There are no IP5306 KEY pulses; GPIO17 drives the peripheral 5 V switch.
 
-The firmware has no separate USB mode that disables idle sleep. **No tag does
+The firmware has no separate USB mode that disables idle sleep. **An empty platter does
 not make simultaneous boost VIN and DevKit USB safe.** For programming, disconnect
 the complete player harness, including GPIOs, and use DevKit USB alone. With SD
 and the ADC disconnected the player may report an initialization fault or enter

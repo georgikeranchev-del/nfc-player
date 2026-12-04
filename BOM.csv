@@ -15,6 +15,9 @@ R_VBUS_PD,1,100k ohm resistor,bought,2N7000 gate to LOAD_GND
 R_VBUS_PULLUP,1,100k ohm resistor,bought,GPIO35 drain node to ESP32 3V3 only; GPIO35 has no internal pull
 SW_HELP,1,Momentary normally-open button (existing KEY button),bought,One lead to GPIO39 and the other to LOAD_GND; disconnect it from IP5306 KEY
 R_HELP_PULLUP,1,10k ohm resistor,bought,GPIO39 to ESP32 3V3 only; GPIO39 is input only with no internal pull
+SW_RECORD,1,Omron D2F-01L2 subminiature switch (SPDT; simulated roller lever; 0.78N max operating force),to buy,COM to LOAD_GND and NC to GPIO36; the platter ring holds it pressed with no record; D2F-01FL2 (0.39N) if the record cannot lift the ring
+R_RECORD_PULLUP,1,100k ohm resistor,to buy,GPIO36 to ESP32 3V3 only; GPIO36 is input only with no internal pull; 33uA while a record closes NC
+C_RECORD_FILTER,1,100nF X7R ceramic >=16V,to buy,GPIO36 to LOAD_GND close to the ESP32; filters ring chatter and GPIO36 glitches
 Q_PSW,1,AO3401A P-channel MOSFET SOT-23 on a pre-soldered SOT-23-to-DIP breakout board (-30V -4A; 52 mohm max at Vgs -4.5V; Vgs(th) -0.5 to -1V),to buy,Source to LOAD_5V and drain to SW_5V; SOT-23 pins are 1=G 2=S 3=D (check the adapter labels); buy 3 (spares); IRLML6402 is a drop-in alternative; optional second AO3401A in parallel if it runs warm at peak load
 Q_PSW_DRV,1,2N7000 TO-92 N-MOSFET,bought,GPIO17 drives its gate; drain through R_PSW_SS to Q_PSW gate; source to LOAD_GND; check pin order
 R_PSW_PU,1,100k ohm resistor,bought,Q_PSW gate to source (LOAD_5V) so the switch is off by default

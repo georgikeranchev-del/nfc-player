@@ -88,6 +88,12 @@ struct FakeEncoder : IEncoder {
   bool helpPressed() const override { return help; }
   int8_t delta(uint32_t) override { int8_t value = turn; turn = 0; return value; }
 };
+struct FakeRecordSwitch : IRecordSwitch {
+  bool on = false;
+  int initialized = 0;
+  void begin() override { ++initialized; }
+  bool present() const override { return on; }
+};
 struct Rig {
   FakePower power;
   FakePwm pwm;
@@ -97,7 +103,8 @@ struct Rig {
   FakeNfc nfc;
   FakeStorage storage;
   FakeEncoder encoder;
-  Player player{power, motor, leds, audio, nfc, storage, encoder};
+  FakeRecordSwitch record;
+  Player player{power, motor, leds, audio, nfc, storage, encoder, record};
   uint32_t now = 0;
   void step(uint32_t increment = 1) { now += increment; player.tick(now); }
   void boot(uint32_t start = 0) {
@@ -108,6 +115,9 @@ struct Rig {
   }
   void tag(const char *value) { nfc.put(value); step(); }
   void press(bool down) { encoder.help = down; step(); step(Config::BUTTON_DEBOUNCE_MS); }
+  void place(bool present = true) { record.on = present; step(); step(Config::RECORD_DEBOUNCE_MS); }
+  void lift() { place(false); }
+  void play(const char *uid) { place(); tag(uid); }
 };
 
 int main() {
@@ -129,8 +139,15 @@ int main() {
       require(rig.nfc.initialized == 1 && rig.audio.initialized == 0, "NFC second");
       rig.step(Config::BOOT_READY_EARLIEST_MS - Config::BOOT_NFC_EARLIEST_MS);
       require(rig.player.state() == PlayerState::Idle && rig.audio.starts == 0, "ready without unsolicited playback");
+      rig.tag("A1"); rig.tag("");
+      require(rig.player.state() == PlayerState::Idle && rig.pwm.duty == 0, "a tag without a record on the platter is ignored");
+      rig.place();
+      require(rig.player.state() == PlayerState::Searching && rig.leds.current == LedMode::Off &&
+        rig.pwm.duty == Config::MOTOR_START_DUTY && rig.audio.starts == 0,
+        "placing a record starts the motor alone to search for its tag");
       rig.tag("A1");
-      require(rig.player.state() == PlayerState::MotorRamp && rig.leds.current == LedMode::Off, "tag starts motor alone");
+      require(rig.player.state() == PlayerState::MotorRamp && std::strcmp(rig.storage.path, "/player/A1.mp3") == 0,
+        "the tag found while searching selects its track");
       uint8_t previous = rig.pwm.duty;
       for (uint32_t elapsed = Config::MOTOR_UPDATE_MS; elapsed < Config::MOTOR_RAMP_MS; elapsed += Config::MOTOR_UPDATE_MS) {
         rig.step(Config::MOTOR_UPDATE_MS);
@@ -173,89 +190,123 @@ int main() {
               "no-tag sleep leaves motor audio and LEDs off");
           }
     {
-      Rig rig; rig.boot(); rig.tag("A1"); rig.step(100); rig.tag("");
+      Rig rig; rig.boot(); rig.play("A1"); rig.step(100); rig.lift();
       rig.step(Config::MOTOR_RAMP_MS);
-      require(rig.audio.starts == 0 && rig.pwm.duty == 0, "tag removal cancels ramp");
-      rig.tag("A1"); rig.step(100); rig.tag("B2");
-      require(std::strcmp(rig.storage.path, "/player/B2.mp3") == 0, "new tag replaces track");
-      rig.step(Config::MOTOR_RAMP_MS);
-      require(rig.audio.starts == 1, "only latest track plays");
+      require(rig.player.state() == PlayerState::Idle && rig.audio.starts == 0 && rig.pwm.duty == 0,
+        "lifting the record cancels the first-start ramp");
+      rig.play("B2");
+      require(std::strcmp(rig.storage.path, "/player/B2.mp3") == 0, "the next record's tag selects its track");
+      rig.tag("A1"); rig.step(Config::MOTOR_RAMP_MS);
+      require(rig.audio.starts == 1 && std::strcmp(rig.audio.path, "/player/B2.mp3") == 0,
+        "tags read after the song is chosen do not change it");
     }
     {
-      Rig rig; rig.boot(); rig.tag("A1"); rig.step(Config::MOTOR_RAMP_MS);
-      rig.step(1000); rig.tag("");
-      require(rig.player.state() == PlayerState::TagPaused && rig.audio.active && rig.audio.paused &&
-          rig.pwm.duty == 0, "tag removal pauses audio and stops the motor");
-      rig.step(Config::TAG_RESUME_MS - 1);
+      Rig rig; rig.boot(); rig.place(); rig.step(Config::RECORD_SEARCH_MS - 1);
+      require(rig.player.state() == PlayerState::Searching && rig.pwm.duty == Config::MOTOR_RUN_DUTY,
+        "the platter keeps turning while it searches for the tag");
+      rig.step();
+      require(rig.player.state() == PlayerState::Idle && rig.pwm.duty == 0 &&
+        std::strstr(rig.player.error(), "No NFC tag") != nullptr, "no tag within the search window stops the motor");
       rig.tag("A1");
-      require(rig.player.state() == PlayerState::MotorRamp && rig.audio.paused && rig.audio.starts == 1,
-          "same tag within five seconds resumes after motor ramp");
+      require(rig.player.state() == PlayerState::Idle && rig.pwm.duty == 0, "a late tag does not restart a failed search");
+      rig.lift(); rig.place();
+      require(rig.player.state() == PlayerState::Searching, "lifting and placing the record again searches again");
+      rig.lift();
+      require(rig.player.state() == PlayerState::Idle && rig.pwm.duty == 0, "lifting the record during a search stops the motor");
+    }
+    {
+      Rig rig; rig.boot(); rig.tag("A1"); rig.place();
+      require(rig.player.state() == PlayerState::MotorRamp && std::strcmp(rig.storage.path, "/player/A1.mp3") == 0,
+        "a tag already over the reader is used as soon as the record is placed");
+    }
+    {
+      Rig rig; rig.record.on = true; rig.boot();
+      for (int tick = 0; tick < 10; ++tick) rig.step(100);
+      require(rig.player.state() == PlayerState::Idle && rig.pwm.duty == 0 && rig.record.initialized == 1,
+        "a record already on the platter at power-up does not spin the motor");
+      rig.lift(); rig.place();
+      require(rig.player.state() == PlayerState::Searching, "it is searched once lifted and placed again");
+    }
+    {
+      Rig rig; rig.boot(); rig.play("A1"); rig.step(Config::MOTOR_RAMP_MS);
+      rig.step(1000); rig.lift();
+      require(rig.player.state() == PlayerState::TagPaused && rig.audio.active && rig.audio.paused &&
+          rig.pwm.duty == 0, "lifting the record pauses audio and stops the motor");
+      rig.step(Config::TAG_RESUME_MS - Config::RECORD_DEBOUNCE_MS - 2); rig.place();
+      require(rig.player.state() == PlayerState::Searching && rig.audio.paused && rig.audio.starts == 1,
+          "the record placed again within five seconds spins up to find its tag");
+      rig.tag("A1");
+      require(rig.player.state() == PlayerState::MotorRamp && rig.audio.paused, "its tag resumes after the motor ramp");
       rig.step(Config::MOTOR_RAMP_MS);
       require(rig.player.state() == PlayerState::Playing && rig.audio.active && !rig.audio.paused &&
           rig.audio.starts == 1, "resume continues the existing decoder");
     }
     {
-      Rig rig; rig.boot(); rig.tag("A1"); rig.step(Config::MOTOR_RAMP_MS); rig.tag("");
+      Rig rig; rig.boot(); rig.play("A1"); rig.step(Config::MOTOR_RAMP_MS); rig.lift();
       rig.step(Config::TAG_RESUME_MS + 1);
       require(rig.player.state() == PlayerState::Idle && !rig.audio.active,
           "paused audio is stopped after the five-second window");
-      rig.tag("A1");
+      rig.play("A1");
       require(rig.player.state() == PlayerState::MotorRamp && rig.audio.starts == 1,
-          "same tag after timeout begins a fresh motor ramp");
+          "the same record after the window begins a fresh song");
       rig.step(Config::MOTOR_RAMP_MS);
       require(rig.player.state() == PlayerState::Playing && rig.audio.starts == 2,
-          "same tag after timeout starts from the beginning");
+          "the same record after the window starts from the beginning");
     }
     {
-      Rig rig; rig.boot(); rig.tag("A1"); rig.step(Config::MOTOR_RAMP_MS); rig.tag("");
-      rig.tag("B2");
+      Rig rig; rig.boot(); rig.play("A1"); rig.step(Config::MOTOR_RAMP_MS); rig.lift();
+      rig.play("B2");
       require(rig.player.state() == PlayerState::MotorRamp && !rig.audio.active &&
-          std::strcmp(rig.storage.path, "/player/B2.mp3") == 0, "different tag replaces paused song");
+          std::strcmp(rig.storage.path, "/player/B2.mp3") == 0, "a different record replaces the paused song");
     }
     {
-      Rig rig; rig.boot(); rig.tag("A1"); rig.step(Config::MOTOR_RAMP_MS); rig.tag("");
-      rig.tag("A1"); rig.audio.resumeOK = false; rig.step(Config::MOTOR_RAMP_MS);
+      Rig rig; rig.boot(); rig.play("A1"); rig.step(Config::MOTOR_RAMP_MS); rig.lift();
+      rig.play("A1"); rig.audio.resumeOK = false; rig.step(Config::MOTOR_RAMP_MS);
       require(rig.player.state() == PlayerState::Idle && !rig.audio.active && rig.pwm.duty == 0 &&
           std::strstr(rig.player.error(), "resume failed") != nullptr,
           "failed audio resume stops safely and reports an error");
     }
     {
-      Rig rig; rig.boot(); rig.tag("A1"); rig.step(Config::MOTOR_RAMP_MS); rig.tag("");
-      rig.tag("A1"); rig.step(100); rig.tag("");
+      Rig rig; rig.boot(); rig.play("A1"); rig.step(Config::MOTOR_RAMP_MS); rig.lift();
+      rig.place(); rig.lift();
       require(rig.player.state() == PlayerState::TagPaused && rig.audio.active && rig.audio.paused &&
-          rig.pwm.duty == 0, "tag lifted during the resume ramp pauses again instead of discarding the song");
-      rig.step(Config::TAG_RESUME_MS - 1);
-      rig.tag("A1"); rig.step(Config::MOTOR_RAMP_MS);
+          rig.pwm.duty == 0, "lifting during the resume search keeps the paused song");
+      rig.play("A1"); rig.step(100); rig.lift();
+      require(rig.player.state() == PlayerState::TagPaused && rig.audio.active && rig.audio.paused &&
+          rig.pwm.duty == 0, "lifting during the resume ramp pauses again instead of discarding the song");
+      rig.step(Config::TAG_RESUME_MS - Config::RECORD_DEBOUNCE_MS - 2);
+      rig.play("A1"); rig.step(Config::MOTOR_RAMP_MS);
       require(rig.player.state() == PlayerState::Playing && !rig.audio.paused && rig.audio.starts == 1,
           "five-second window restarts at the second lift and still resumes the same song");
     }
     {
-      Rig rig; rig.boot(); rig.storage.found = false; rig.tag("A1");
+      Rig rig; rig.boot(); rig.storage.found = false; rig.play("A1");
       for (int iteration = 0; iteration < 10; ++iteration) rig.step();
-      require(rig.storage.lookups == 1 && rig.pwm.duty == 0, "missing file does not retry endlessly");
-      rig.tag(""); rig.tag("A1");
-      require(rig.storage.lookups == 2, "new presentation retries");
+      require(rig.storage.lookups == 1 && rig.pwm.duty == 0 && rig.player.state() == PlayerState::Idle,
+        "a missing file stops the motor and does not retry endlessly");
+      rig.lift(); rig.play("A1");
+      require(rig.storage.lookups == 2, "placing the record again retries");
     }
     {
-      Rig rig; rig.boot(); rig.audio.playOK = false; rig.tag("A1"); rig.step(Config::MOTOR_RAMP_MS);
+      Rig rig; rig.boot(); rig.audio.playOK = false; rig.play("A1"); rig.step(Config::MOTOR_RAMP_MS);
       require(rig.player.state() == PlayerState::Idle && rig.pwm.duty == 0 && !rig.audio.active, "audio failure stops motor");
     }
     {
       Rig rig; rig.encoder.held = true; rig.boot(); rig.step(Config::BUTTON_HOLD_MS + 1);
       require(rig.player.state() == PlayerState::Idle, "wake button held does not shut down again");
       rig.encoder.held = false; rig.step(); rig.step(Config::BUTTON_DEBOUNCE_MS);
-      rig.tag("A1");
+      rig.play("A1");
       rig.encoder.held = true; rig.step(); rig.step(Config::BUTTON_DEBOUNCE_MS - 1);
       require(rig.player.state() == PlayerState::MotorRamp, "press debounced");
       rig.step(); rig.step(Config::BUTTON_HOLD_MS);
       require(rig.player.state() == PlayerState::WaitRelease && rig.pwm.duty == 0 && !rig.audio.active, "long hold stops loads");
       require(rig.nfc.stopped && !rig.power.slept, "wait for release with NFC stopped");
-      rig.tag("B2"); require(rig.pwm.duty == 0, "no new playback during shutdown");
+      rig.lift(); rig.play("B2"); require(rig.pwm.duty == 0, "no new search or playback during shutdown");
       rig.encoder.held = false; rig.step(); rig.step(Config::BUTTON_DEBOUNCE_MS);
       require(rig.power.slept && rig.power.buttonWake, "release enters sleep with button wake");
     }
     {
-      Rig rig; rig.boot(UINT32_MAX - 300); rig.tag("A1"); rig.step(Config::MOTOR_RAMP_MS);
+      Rig rig; rig.boot(UINT32_MAX - 300); rig.play("A1"); rig.step(Config::MOTOR_RAMP_MS);
       require(rig.player.state() == PlayerState::Playing, "boot and ramp survive rollover");
     }
     {
@@ -276,7 +327,7 @@ int main() {
     {
       Rig rig; rig.power.millivolts = Config::BATTERY_START_MIN_MV; rig.boot();
       require(rig.player.state() == PlayerState::Idle, "startup threshold is inclusive");
-      rig.tag("A1"); rig.step(Config::MOTOR_RAMP_MS);
+      rig.play("A1"); rig.step(Config::MOTOR_RAMP_MS);
       rig.power.millivolts = Config::BATTERY_LOW_MV; rig.step();
       rig.step(Config::BATTERY_LOW_HOLD_MS - 1);
       require(!rig.power.slept && rig.audio.active, "short low-voltage dip does not stop playback");
@@ -289,7 +340,7 @@ int main() {
         "sustained low voltage sleeps without button wake");
       require(rig.pwm.duty == 0 && !rig.audio.active && rig.leds.current == LedMode::Off && rig.nfc.stopped,
         "low voltage stops motor audio LEDs and NFC");
-      rig.power.millivolts = 4200; rig.tag("B2");
+      rig.power.millivolts = 4200; rig.lift(); rig.play("B2");
       require(rig.player.state() == PlayerState::Sleeping && rig.audio.starts == 1,
         "voltage rebound cannot restart playback");
     }
@@ -298,29 +349,29 @@ int main() {
       require(rig.player.state() == PlayerState::Idle && rig.power.inhibited && !rig.nfc.stopped,
         "soft-low startup keeps NFC available but inhibits songs");
       require(rig.leds.current == LedMode::Off && rig.audio.starts == 0, "soft-low startup is quiet and dark");
-      rig.tag("A1");
+      rig.place();
       require(rig.player.state() == PlayerState::BatteryWarning && rig.pwm.duty == 0,
-        "low-battery presentation plays warning without motor");
+        "placing a record at low battery plays the warning without the motor");
       require(std::strcmp(rig.audio.path, "/player/low_battery.mp3") == 0 &&
         rig.audio.level == Config::LOW_BATTERY_VOLUME, "dedicated MP3 and bounded warning volume");
       for (int turn = 0; turn < 30; ++turn) { rig.encoder.turn = 1; rig.step(); }
       require(rig.audio.level == Config::LOW_BATTERY_VOLUME, "encoder cannot increase warning volume");
-      rig.tag("");
+      rig.lift();
       require(rig.player.state() == PlayerState::BatteryWarning && rig.audio.active,
-        "removing the tag does not truncate warning");
+        "lifting the record does not truncate the warning");
       rig.audio.continues = false; rig.step();
       require(rig.player.state() == PlayerState::Idle && rig.audio.starts == 1 && rig.player.completedPlays() == 0,
         "warning finishes once without song repeats");
-      rig.audio.continues = true; rig.tag("A1");
-      require(rig.audio.starts == 2, "re-presenting same tag produces one more warning");
+      rig.audio.continues = true; rig.place();
+      require(rig.audio.starts == 2, "placing the record again produces one more warning");
       rig.step(Config::LOW_BATTERY_MAX_MS);
       require(rig.player.state() == PlayerState::Idle && !rig.audio.active && rig.audio.starts == 2,
         "warning has a maximum duration and cannot loop");
       rig.step();
-      require(rig.audio.starts == 2, "held tag does not repeatedly trigger warning");
+      require(rig.audio.starts == 2, "a record left on the platter does not repeat the warning");
     }
     {
-      Rig rig; rig.boot(); rig.tag("A1"); rig.step(Config::MOTOR_RAMP_MS);
+      Rig rig; rig.boot(); rig.play("A1"); rig.step(Config::MOTOR_RAMP_MS);
       rig.power.millivolts = Config::BATTERY_START_MIN_MV - 1; rig.step();
       rig.step(Config::BATTERY_SOFT_HOLD_MS - 1);
       require(rig.audio.active && !rig.power.inhibited, "short soft-low dip does not interrupt current song");
@@ -329,7 +380,7 @@ int main() {
       rig.step(Config::BATTERY_SOFT_HOLD_MS);
       require(rig.power.inhibited && !rig.power.slept && rig.pwm.duty == 0 && !rig.audio.active && !rig.nfc.stopped,
         "sustained soft-low voltage stops song but keeps NFC awake");
-      rig.power.millivolts = 3700; rig.step(); rig.tag("B2");
+      rig.power.millivolts = 3700; rig.step(); rig.lift(); rig.place();
       require(rig.player.state() == PlayerState::BatteryWarning && rig.pwm.duty == 0,
         "immediate unloaded voltage rebound cannot clear song inhibition");
       rig.power.millivolts = Config::BATTERY_CRITICAL_MV; rig.step();
@@ -337,7 +388,7 @@ int main() {
         "critical voltage preempts the warning MP3");
     }
     {
-      Rig rig; rig.boot(); rig.tag("A1"); rig.step(Config::MOTOR_RAMP_MS);
+      Rig rig; rig.boot(); rig.play("A1"); rig.step(Config::MOTOR_RAMP_MS);
       rig.power.millivolts = Config::BATTERY_START_MIN_MV - 1; rig.audio.continues = false; rig.step();
       require(rig.power.inhibited && rig.player.state() == PlayerState::Idle && rig.audio.starts == 1,
         "automatic song repeat cannot bypass inhibition or trigger warning loop");
@@ -345,11 +396,11 @@ int main() {
     {
       Rig rig; rig.power.inhibited = true; rig.boot();
       require(rig.power.inhibited && !rig.power.slept, "soft inhibition survives normal sleep wake despite voltage rebound");
-      rig.storage.found = false; rig.tag("A1");
+      rig.storage.found = false; rig.place();
       require(rig.player.state() == PlayerState::Idle && rig.pwm.duty == 0 && rig.audio.starts == 0,
         "missing warning MP3 never falls through to song playback");
       require(std::strstr(rig.player.error(), "missing") != nullptr, "missing warning is reported");
-      rig.storage.found = true; rig.audio.playOK = false; rig.tag("B2");
+      rig.storage.found = true; rig.audio.playOK = false; rig.lift(); rig.place();
       require(rig.player.state() == PlayerState::Idle && rig.pwm.duty == 0 && !rig.audio.active,
         "failed warning MP3 remains fail-closed");
     }
@@ -365,7 +416,7 @@ int main() {
       rig.step();
       require(!rig.power.inhibited && rig.leds.current == LedMode::Standby && !rig.power.slept,
         "charger plus sustained voltage clears song inhibition");
-      rig.tag("A1"); rig.step(Config::MOTOR_RAMP_MS);
+      rig.play("A1"); rig.step(Config::MOTOR_RAMP_MS);
       require(rig.audio.starts == 1 && std::strcmp(rig.audio.path, "/player/A1.mp3") == 0,
         "songs play again after recovery");
     }
@@ -386,21 +437,21 @@ int main() {
     {
       const uint32_t unsafeVoltages[] = {0, Config::BATTERY_CRITICAL_MV, Config::BATTERY_MAX_VALID_MV + 1};
       for (uint32_t voltage : unsafeVoltages) {
-        Rig rig; rig.boot(); rig.tag("A1"); rig.step(Config::MOTOR_RAMP_MS);
+        Rig rig; rig.boot(); rig.play("A1"); rig.step(Config::MOTOR_RAMP_MS);
         rig.encoder.held = true; rig.power.millivolts = voltage; rig.step();
         require(rig.power.slept && !rig.power.buttonWake && rig.pwm.duty == 0 && !rig.audio.active,
           "critical or invalid voltage stops immediately without waiting for button release");
       }
     }
     {
-      Rig rig; rig.power.charger = true; rig.boot(); rig.tag("A1"); rig.step(Config::MOTOR_RAMP_MS);
+      Rig rig; rig.power.charger = true; rig.boot(); rig.play("A1"); rig.step(Config::MOTOR_RAMP_MS);
       require(rig.player.state() == PlayerState::Playing, "charging reaches playback");
       rig.power.millivolts = Config::BATTERY_MAX_VALID_MV + 1; rig.step(); rig.step(Config::BATTERY_LOW_HOLD_MS);
       require(!rig.power.slept && rig.audio.active && rig.player.state() == PlayerState::Playing,
         "over-range reading while charging does not cut playback");
     }
     {
-      Rig rig; rig.boot(); rig.tag("A1");
+      Rig rig; rig.boot(); rig.play("A1");
       rig.power.millivolts = Config::BATTERY_CRITICAL_MV; rig.step();
       require(rig.power.slept && rig.pwm.duty == 0 && rig.audio.starts == 0,
         "critical voltage during motor ramp prevents audio startup");
@@ -433,18 +484,19 @@ int main() {
     }
     {
       Rig rig; rig.boot(); rig.press(true);
-      rig.tag("A1");
-      require(rig.player.state() == PlayerState::MotorRamp && !rig.audio.active, "a tag interrupts help");
-      rig.step(Config::MOTOR_RAMP_MS);
+      rig.place();
+      require(rig.player.state() == PlayerState::Searching && !rig.audio.active, "placing a record interrupts help");
+      rig.tag("A1"); rig.step(Config::MOTOR_RAMP_MS);
       require(rig.player.state() == PlayerState::Playing && std::strcmp(rig.audio.path, "/player/A1.mp3") == 0,
         "song plays after help interruption");
       rig.press(false); rig.press(true);
       require(rig.player.state() == PlayerState::Playing && rig.audio.starts == 2, "help is ignored during a song");
     }
     {
-      Rig rig; rig.boot(); rig.tag("A1"); rig.tag(""); rig.press(true);
-      rig.tag("");
-      require(rig.player.state() == PlayerState::Help, "tag removal does not stop help");
+      Rig rig; rig.boot(); rig.place(); rig.step(Config::RECORD_SEARCH_MS); rig.press(true);
+      require(rig.player.state() == PlayerState::Help, "help works with a record left on the platter");
+      rig.lift();
+      require(rig.player.state() == PlayerState::Help, "lifting the record does not stop help");
     }
     {
       Rig rig; rig.encoder.help = true; rig.boot(); rig.step(Config::BUTTON_DEBOUNCE_MS);
@@ -481,7 +533,7 @@ int main() {
       Rig rig;
       bool *flags[] = {&rig.power.ok, &rig.pwm.ok, &rig.storage.ok, &rig.nfc.ok, &rig.audio.ok};
       *flags[failure] = false;
-      rig.boot(); rig.tag("A1");
+      rig.boot(); rig.play("A1");
       require(rig.player.state() == PlayerState::Fault && rig.pwm.duty == 0 && !rig.audio.active, "initialization fault is fail-closed");
       require(rig.nfc.stopped, "initialization fault stops NFC");
       require(rig.leds.initialized && rig.leds.current == LedMode::Off, "ring cleared even when power monitoring fails");
