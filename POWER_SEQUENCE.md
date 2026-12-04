@@ -57,7 +57,7 @@ For a tag detected at/after ready, call that instant T:
 | Time | Event |
 |---|---|
 | T | Stop old track, check path, LED black, start motor duty 60/255 |
-| T to T+600 ms | Motor duty rises non-blockingly to 230/255; audio remains muted |
+| T to T+600 ms | Motor duty rises non-blockingly to 208/255; audio remains muted |
 | T+600 ms or later | Open/begin MP3, gain zero, enable amp, start LED fill/brightness ramp |
 | Next 1000 ms | Audio gain fades to selected volume and LEDs reach normal brightness |
 
@@ -75,8 +75,8 @@ ramps the motor again and, once it is ready, continues from the same point with
 the normal 1 s fade-in. Lifting the tag during that resume ramp pauses again and
 restarts the 5 s window. When the window ends, or a different tag arrives, the
 paused song is dropped and the next presentation starts it from the beginning.
-The window is counted from the reader's "tag gone" report, which comes two missed
-scans (150 ms apart) after the physical lift.
+The window is counted from the reader's "tag gone" report, which comes five missed
+scans (each a read of up to 50 ms plus a 50 ms pause) after the physical lift.
 
 If voltage stays below 3.50 V for 5 s, the controller stops any song/ramp,
 turns LEDs off and latches song inhibition while leaving NFC available. Automatic

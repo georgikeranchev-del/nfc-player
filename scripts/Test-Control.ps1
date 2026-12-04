@@ -20,7 +20,7 @@ try {
     $env:LIB = "$msvc\lib\x64;$sdkLib\ucrt\x64;$sdkLib\um\x64"
     $firmware = Join-Path $root 'firmware\nfc_player'
     & $compiler /nologo /EHsc /std:c++14 /W4 /WX /D_CRT_SECURE_NO_WARNINGS "/I$firmware" `
-        (Join-Path $root 'tests\control_tests.cpp') (Join-Path $firmware 'player.cpp') `
+        (Join-Path $root 'tests\control_tests.cpp') (Join-Path $firmware 'player.cpp') (Join-Path $firmware 'track_index.cpp') `
         "/Fo:$tempDir\" "/Fe:$tempDir\control-tests.exe"
     if ($LASTEXITCODE -ne 0) { throw 'Host compilation failed.' }
     & "$tempDir\control-tests.exe"

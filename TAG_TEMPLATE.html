@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<title>NFC tag template</title>
+<style>
+  @page { size: A4 portrait; margin: 0; }
+  html, body { margin: 0; padding: 0; }
+  /* Each page shows one 297 mm slice of TAG_TEMPLATE.svg; 1 mm less than A4 avoids a blank page from rounding. */
+  .page { width: 210mm; height: 296mm; overflow: hidden; break-after: page; page-break-after: always; }
+  .page:last-child { break-after: auto; page-break-after: auto; }
+  .page img { display: block; width: 210mm; height: 1188mm; }
+  @media screen {
+    body { background: #777; padding: 10mm 0; }
+    .page { margin: 0 auto 10mm; background: #fff; box-shadow: 0 1mm 4mm rgba(0, 0, 0, 0.4); }
+  }
+</style>
+</head>
+<body>
+<div class="page"><img src="TAG_TEMPLATE.svg" alt="Page 1: measure the read window"></div>
+<div class="page"><img src="TAG_TEMPLATE.svg" style="margin-top: -297mm" alt="Page 2: 4 or 5 tags"></div>
+<div class="page"><img src="TAG_TEMPLATE.svg" style="margin-top: -594mm" alt="Page 3: 6 or 7 tags"></div>
+<div class="page"><img src="TAG_TEMPLATE.svg" style="margin-top: -891mm" alt="Page 4: 8 or 9 tags"></div>
+</body>
+</html>

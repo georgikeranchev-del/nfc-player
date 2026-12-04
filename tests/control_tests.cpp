@@ -1,10 +1,12 @@
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #include "config.h"
 #include "pins.h"
 #include "motor.h"
 #include "player.h"
 #include "power.h"
+#include "track_index.h"
 
 int checks = 0;
 void require(bool condition, const char *message) {
@@ -72,13 +74,24 @@ struct FakeNfc : INfc {
   void put(const char *uid) { std::strncpy(latest.uid, uid, sizeof(latest.uid) - 1); pending = true; }
 };
 struct FakeStorage : IStorage {
-  bool ok = true, found = true;
+  bool ok = true, found = true, listed = true;
   int initialized = 0, lookups = 0;
   char path[Config::TRACK_PATH_CAPACITY] = {};
+  struct Record { const char *uid; const char *track; } records[8] = {};
+  int recordCount = 0;
   bool begin() override { ++initialized; return ok; }
   bool exists(const char *value) override {
     ++lookups; std::strncpy(path, value, sizeof(path) - 1); return found;
   }
+  bool findTrack(const char *uid, char *track, size_t capacity) override {
+    for (int index = 0; index < recordCount; ++index) {
+      if (std::strcmp(records[index].uid, uid) == 0) { std::snprintf(track, capacity, "%s", records[index].track); return true; }
+    }
+    if (!listed) return false;
+    std::snprintf(track, capacity, "/player/%s.mp3", uid);
+    return true;
+  }
+  void record(const char *uid, const char *track) { records[recordCount++] = Record{uid, track}; }
 };
 struct FakeEncoder : IEncoder {
   bool held = false, help = false;
@@ -117,6 +130,35 @@ int main() {
     require(PowerControl::batteryMillivoltsFromAdc(1151, 1000) == 3600, "nominal 1S pack divider conversion");
     require(PowerControl::batteryMillivoltsFromAdc(1000, 1000) == 3128, "divider conversion rounds millivolts");
     require(PowerControl::batteryMillivoltsFromAdc(1343, 1020) == 4284, "meter calibration scales pack reading");
+    {
+      static TrackIndex index;
+      TrackIndex::Added added = index.add("047D5D91E52A81  04955d91e52a81 .mp3");
+      require(added.tags == 2 && index.files() == 1, "a record file name lists several UIDs separated by spaces");
+      require(index.find("04955D91E52A81") != nullptr &&
+        std::strcmp(index.find("047D5D91E52A81"), "047D5D91E52A81  04955d91e52a81 .mp3") == 0,
+        "every listed UID resolves to the same file, case-insensitively");
+      require(index.add("/player/04925D91E52A81.MP3").tags == 1 &&
+        std::strcmp(index.find("04925D91E52A81"), "04925D91E52A81.MP3") == 0,
+        "single-UID names and directory prefixes still work");
+      require(index.add("help.mp3").tags == 0 && index.add("low_battery.mp3").tags == 0 &&
+        index.add("04EA6391E52A81.txt").tags == 0 && index.add("._04EA6391E52A81.mp3").tags == 0 &&
+        index.find("04EA6391E52A81") == nullptr && index.files() == 2, "non-record files are not indexed");
+      added = index.add("04EA6391E52A81 047D5D91E52A81 XYZ.mp3");
+      require(added.tags == 1 && added.skipped == 2 &&
+        std::strcmp(index.find("047D5D91E52A81"), "047D5D91E52A81  04955d91e52a81 .mp3") == 0,
+        "duplicate and invalid UIDs are skipped and the first file keeps its tag");
+    }
+    {
+      static TrackIndex index;
+      char name[32];
+      bool full = false;
+      for (unsigned value = 0; value < 1000 && !full; ++value) {
+        std::snprintf(name, sizeof(name), "%014X.mp3", value);
+        full = index.add(name).full;
+      }
+      require(full && index.find("00000000000000") != nullptr && index.tags() <= Config::TRACK_INDEX_MAX_TAGS,
+        "a full index reports it and keeps earlier entries");
+    }
     {
       Rig rig;
       rig.player.begin(0);
@@ -235,6 +277,41 @@ int main() {
       require(rig.storage.lookups == 1 && rig.pwm.duty == 0, "missing file does not retry endlessly");
       rig.tag(""); rig.tag("A1");
       require(rig.storage.lookups == 2, "new presentation retries");
+    }
+    {
+      Rig rig; rig.storage.listed = false;
+      for (const char *uid : {"R1", "R2", "R3"}) rig.storage.record(uid, "/player/R1 R2 R3.mp3");
+      rig.boot(); rig.tag("R1"); rig.step(Config::MOTOR_RAMP_MS);
+      require(rig.player.state() == PlayerState::Playing && std::strcmp(rig.audio.path, "/player/R1 R2 R3.mp3") == 0,
+        "a listed tag starts its record's file");
+      rig.tag("R2"); rig.tag("XX"); rig.tag("R3"); rig.tag("R1");
+      require(rig.player.state() == PlayerState::Playing && rig.audio.starts == 1 && !rig.audio.paused &&
+        rig.pwm.duty == Config::MOTOR_RUN_DUTY && rig.storage.lookups == 1,
+        "neighbouring and unlisted tags of the playing record neither pause nor restart it");
+      rig.tag(""); rig.step(Config::TAG_RESUME_MS - 1); rig.tag("R3");
+      require(rig.player.state() == PlayerState::MotorRamp && rig.audio.paused,
+        "another tag of the lifted record resumes it");
+      rig.step(Config::MOTOR_RAMP_MS);
+      require(rig.player.state() == PlayerState::Playing && rig.audio.starts == 1 && !rig.audio.paused,
+        "resume through another tag continues the same song");
+    }
+    {
+      Rig rig; rig.storage.listed = false; rig.storage.record("R1", "/player/R1 R2.mp3");
+      rig.boot(); rig.tag("XX");
+      require(rig.player.state() == PlayerState::Idle && rig.pwm.duty == 0 && rig.storage.lookups == 0 &&
+        std::strstr(rig.player.error(), "file name") != nullptr, "an unlisted tag is reported and leaves the motor off");
+      rig.tag("YY");
+      require(rig.storage.lookups == 0 && rig.pwm.duty == 0, "further unlisted tags of that record do not retry");
+      rig.tag("R1");
+      require(rig.player.state() == PlayerState::MotorRamp && std::strcmp(rig.storage.path, "/player/R1 R2.mp3") == 0,
+        "a listed tag of the same record still starts its song");
+    }
+    {
+      Rig rig; rig.power.millivolts = Config::BATTERY_START_MIN_MV - 1;
+      for (const char *uid : {"R1", "R2"}) rig.storage.record(uid, "/player/R1 R2.mp3");
+      rig.boot(); rig.tag("R1"); rig.tag("R2"); rig.tag("R1");
+      require(rig.player.state() == PlayerState::BatteryWarning && rig.audio.starts == 1,
+        "neighbouring tags do not restart the low-battery warning");
     }
     {
       Rig rig; rig.boot(); rig.audio.playOK = false; rig.tag("A1"); rig.step(Config::MOTOR_RAMP_MS);

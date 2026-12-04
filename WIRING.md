@@ -465,7 +465,8 @@ IRLZ44N DRAIN ------------ MOTOR -
 SW_5V -------------------- MOTOR +
 
 Flyback diode: ANODE -> drain/motor -; CATHODE (band) -> motor +/SW_5V
-100 nF across motor terminals (brush suppression)
+100 nF across motor terminals (brush suppression); nothing larger: 1 uF here
+  holds the motor near 5 V between PWM pulses and defeats speed control
 220 uF (>=10 V): + -> SW_5V; - -> LOAD_GND, NOT drain/motor -
 ```
 

@@ -27,6 +27,8 @@ private:
   void playBatteryWarning(uint32_t now);
   void stopTrack(uint32_t now, LedMode mode);
   void startTrack(uint32_t now, bool userRequest);
+  void tagRead(const char *uid, uint32_t now);
+  void recordRemoved(uint32_t now);
   void fail(const char *message, uint32_t now);
   IPower &Power;
   IMotor &Motor;
@@ -44,8 +46,10 @@ private:
   bool lowBatteryPending_ = false;
   bool softBatteryPending_ = false, recoverPending_ = false, resumePending_ = false;
   bool helpRaw_ = false, helpStable_ = false;
+  bool recordPresent_ = false;
   uint8_t volume_ = Config::INITIAL_VOLUME, plays_ = 0;
-  char uid_[Config::UID_CAPACITY] = {};
-  char pausedUid_[Config::UID_CAPACITY] = {};
+  // Track path of the record on the platter; empty when its tag is in no file name.
+  char record_[Config::TRACK_PATH_CAPACITY] = {};
+  char pausedRecord_[Config::TRACK_PATH_CAPACITY] = {};
   char path_[Config::TRACK_PATH_CAPACITY] = {};
 };
