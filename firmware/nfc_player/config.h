@@ -52,7 +52,7 @@ constexpr uint32_t MOTOR_PWM_HZ = 20000;
 constexpr uint8_t MOTOR_PWM_BITS = 8;
 constexpr uint8_t MOTOR_START_DUTY = 60;
 // Bench-tuned for 33 1/3 RPM at the loaded platter (10 turns ~18 s); retune if belt/platter changes.
-constexpr uint8_t MOTOR_RUN_DUTY = 208;
+constexpr uint8_t MOTOR_RUN_DUTY = 170;
 constexpr uint32_t MOTOR_RAMP_MS = 600;
 constexpr uint32_t MOTOR_UPDATE_MS = 15;
 
